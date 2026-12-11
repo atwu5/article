@@ -1,0 +1,31 @@
+name: Update Data
+on:
+  schedule:
+    # A股 16:30 / 港股 18:00 统一 16:40 跑一次（北京时间，含节假日判断由脚本数据本身决定）
+    - cron: '40 8 * * *'    # 北京 16:40（A股/港股收市后；非交易日无新数据则不提交）
+    - cron: '30 23 * * *'   # 北京次目 07:30（美股收盘后）
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: node scripts/update-data.cjs
+      - name: Commit snapshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/snapshots
+          if git diff --cached --quiet; then
+            echo "NO_CHANGE"
+          else
+            git commit -m "data: daily snapshot $(date -u +%Y-%m-%d)"
+            git push
+          fi
