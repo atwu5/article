@@ -34,10 +34,11 @@
     try { manifest = await fetchJSON('data/snapshots/manifest.json'); } catch (e) { manifest = null; }
     if (!manifest || !manifest.date) throw new Error('无法获取数据快照清单（manifest.json），可能网络较慢或首次部署尚未运行采集任务，请稍后重试');
     const date = manifest.date;
+    const cacheKey = manifest.generatedAt ? date + '@' + manifest.generatedAt : date; // 同日重跑也能更新缓存
     const out = { date, manifest, indices: {}, peers: null };
     let done = 0;
     const tasks = INDEX_KEYS.map(async key => {
-      let snap = cache[date] && cache[date][key];
+      let snap = cache[cacheKey] && cache[cacheKey][key];
       if (!snap) {
         try { snap = await fetchJSON('data/snapshots/' + date + '/' + key + '.json', 45000); }
         catch (e) { snap = null; }
@@ -58,11 +59,11 @@
       try { out[k] = await fetchJSON(u, 20000); } catch (e) { out[k] = null; }
     });
     await Promise.all([...tasks, peerTask, ...extTasks]);
-    // 写缓存（逐个指数写，避免超限）
+    // 写缓存（按生成时间作键，避免同日重跑读到旧内容）
     const c = readCache();
-    c[date] = {};
-    INDEX_KEYS.forEach(k => { if (out.indices[k]) c[date][k] = out.indices[k]; });
-    Object.keys(c).filter(d => d !== date).forEach(d => delete c[d]); // 只留最新一天
+    c[cacheKey] = {};
+    INDEX_KEYS.forEach(k => { if (out.indices[k]) c[cacheKey][k] = out.indices[k]; });
+    Object.keys(c).filter(d => d !== cacheKey).forEach(d => delete c[d]); // 只留最新一份
     writeCache(c);
     return out;
   }
