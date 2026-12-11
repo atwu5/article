@@ -897,6 +897,16 @@
         }
       });
       T.INDEX_KEYS_ORDER = Store.INDEX_KEYS;
+      // 快照更新后自动刷新当日未发布文章的自动模块（保留人工内容与自定义模块）
+      Object.values(App.articles).forEach(art => {
+        if (art.date !== App.store.date || art.status === 'published') return;
+        const snap = App.store.indices[art.key];
+        if (!snap) return;
+        const gen = (snap.updated || App.store.manifest.generatedAt);
+        if (art.ctxMeta && art.ctxMeta.generatedAt === gen) return;
+        App.articles[art.id] = A.regenerate(art, snap, App.store.peers, { keepText: true });
+      });
+      A.saveArticles(App.articles);
       router();
     } catch (e) {
       if (loading) loading.innerHTML = `<div class="page"><div class="card" style="max-width:560px;margin:60px auto;">

@@ -539,7 +539,7 @@
       id: artId(key, date, period), key, date, period,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       status: 'auto', title: body.title, customTitle: '',
-      modules, unavailable: body.unavailable, footer, ctxMeta: { tradeDate: body.ctx.tradeDate }
+      modules, unavailable: body.unavailable, footer, ctxMeta: { tradeDate: body.ctx.tradeDate, generatedAt: snap.updated || new Date().toISOString() }
     };
   }
 
