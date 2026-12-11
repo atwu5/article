@@ -851,7 +851,7 @@
     const b3 = el('button', 'btn', '清除本地缓存'); b3.onclick = () => { if (confirm('清除本地快照缓存（文章草稿保留）？')) { localStorage.removeItem('giw.snapshots.v1'); App.toast('已清除'); boot(true); } };
     acts.append(b1, b2, b3);
     wrap.appendChild(acts);
-    wrap.appendChild(el('div', 'muted mt', '每日自动更新由 GitHub Actions 定时执行（A股 16:30 / 港股 18:00 / 美股次日 07:30 北京时间，按交易日历自适应）；非交易日不生成新行情；采集失败自动重试并保留上一有效快照。'));
+    wrap.appendChild(el('div', 'muted mt', '每日自动更新由 GitHub Actions 定时执行（A股 16:30 / 港股 18:00 / 美股次日 07:30 北京时间，按交易日历自适应）；非交易日不生成新行情；采集失败自动重试并保留上一有效快照。如需按需单项刷新，可到仓库 Actions 页选「Update Data」→ Run workflow，在 only 下拉框中选择 breadth/industry/etf/margin/southbound/pe 单项执行（不会触发限流）。'));
     main.appendChild(wrap);
   }
 

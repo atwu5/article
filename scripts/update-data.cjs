@@ -240,6 +240,9 @@ async function southbound() {
   return out;
 }
 
+/* ---------- 单项采集入口：GIW_ONLY=breadth|industry|etf|margin|southbound|pe ---------- */
+const ONLY = process.env.GIW_ONLY || (process.argv.find(a => a.startsWith('--only=')) || '').split('=')[1] || '';
+
 async function main() {
   const date = todayBJ();
   const dir = path.join(OUT, date);
@@ -256,6 +259,77 @@ async function main() {
     });
     await Promise.all(workers);
     return rets;
+  }
+
+  // 单项模式：只跑指定数据源，不动行情快照与 manifest
+  if (ONLY && ONLY !== 'all') {
+    console.log('ONLY mode:', ONLY);
+    const dirs = fs.readdirSync(OUT).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    const todayDir = path.join(OUT, date);
+    if (ONLY === 'pe') {
+      const peByCode = {};
+      const peCodes = { '000688': 'kc50', '000300': 'hs300', '000001': 'szzs' };
+      for (const [c, key] of Object.entries(peCodes)) {
+        try {
+          peByCode[c] = await csiPE(c);
+          const fp = path.join(todayDir, key + '.json');
+          if (fs.existsSync(fp)) {
+            const snap = JSON.parse(fs.readFileSync(fp, 'utf8'));
+            snap.pe = Object.assign({ note: 'PE-TTM 历史百分位样本以接口实际覆盖为准' }, peByCode[c]);
+            fs.writeFileSync(fp, JSON.stringify(snap));
+            console.log('pe updated', key);
+          }
+        } catch (e) { failures.push(`PE ${c}: ${e.message}`); }
+      }
+    } else {
+      const map = { breadth: 0, industry: 1, etf: 2, margin: 3, southbound: 4 };
+      const run = async () => {
+        try {
+          if (ONLY === 'breadth') {
+            const b = await cnBreadth();
+            mergeHist(path.join(ROOT, 'docs/data/hist/breadth-history.json'), date, b);
+            fs.writeFileSync(path.join(ROOT, 'docs/data/market-cn.json'), JSON.stringify({ date, breadth: b }));
+          } else if (ONLY === 'industry') {
+            const ind = await cnIndustries();
+            fs.writeFileSync(path.join(ROOT, 'docs/data/industry-cn.json'), JSON.stringify({ date, industries: ind }));
+          } else if (ONLY === 'etf') {
+            const sh = await etfShares();
+            const rec = {};
+            Object.entries(sh).forEach(([c, v]) => { rec[c] = { share: v.share, close: v.close }; });
+            mergeHist(path.join(ROOT, 'docs/data/hist/shares-history.json'), date, rec);
+            // 重算 flows
+            const hist = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/data/hist/shares-history.json'), 'utf8'));
+            const dates = Object.keys(hist.byDate).sort();
+            const flows = {};
+            for (const [key, codes] of Object.entries(ETF_GROUPS)) {
+              const daily = [];
+              for (let i = 1; i < dates.length; i++) {
+                const d = dates[i];
+                let net = 0, ok = true;
+                for (const c of codes) {
+                  const cur = hist.byDate[d][c], prev = hist.byDate[dates[i - 1]][c];
+                  if (!cur || !prev) { ok = false; break; }
+                  net += (cur.share - prev.share) * (cur.close || 0);
+                }
+                if (ok) daily.push({ d, net: +(net / 1e8).toFixed(2) });
+              }
+              if (daily.length) flows[key] = { d5: daily.length >= 5 ? +daily.slice(-5).reduce((a, b) => a + b.net, 0).toFixed(2) : null, d20: daily.length >= 20 ? +daily.slice(-20).reduce((a, b) => a + b.net, 0).toFixed(2) : null, daily: daily.slice(-120), etfCodes: codes, note: '份额变化×收盘价估算，非二级市场净买入' };
+            }
+            fs.writeFileSync(path.join(ROOT, 'docs/data/flows.json'), JSON.stringify(flows));
+          } else if (ONLY === 'margin') {
+            fs.writeFileSync(path.join(ROOT, 'docs/data/margin.json'), JSON.stringify(await marginBalance()));
+          } else if (ONLY === 'southbound') {
+            fs.writeFileSync(path.join(ROOT, 'docs/data/southbound.json'), JSON.stringify(await southbound()));
+          }
+        } catch (e) { failures.push(`${ONLY}: ${e.message}`); }
+      };
+      await run();
+      console.log('DONE only=' + ONLY, JSON.stringify({ failures }));
+      if (failures.length) process.exitCode = 1;
+      return;
+    }
+    console.log('DONE only=pe', JSON.stringify({ failures }));
+    return;
   }
 
   // 1) 行情

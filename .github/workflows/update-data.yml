@@ -4,7 +4,13 @@ on:
     # A股 16:30 / 港股 18:00 统一 16:40 跑一次（北京时间，含节假日判断由脚本数据本身决定）
     - cron: '40 8 * * *'    # 北京 16:40（A股/港股收市后；非交易日无新数据则不提交）
     - cron: '30 23 * * *'   # 北京次目 07:30（美股收盘后）
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      only:
+        description: '只刷新哪类数据（all=全量）'
+        type: choice
+        options: [all, breadth, industry, etf, margin, southbound, pe]
+        default: all
 permissions:
   contents: write
 concurrency:
@@ -18,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - run: node scripts/update-data.cjs
+        env:
+          GIW_ONLY: ${{ inputs.only || 'all' }}
       - name: Commit snapshots
         run: |
           git config user.name "github-actions[bot]"
