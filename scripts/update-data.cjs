@@ -12,7 +12,11 @@ function todayBJ() {
   // 北京时间日期
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
-function fmtD(d) { return typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10); }
+function fmtD(d) {
+  const s = typeof d === 'string' ? d : d.toISOString();
+  if (/^\d{8}$/.test(s)) return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+  return s.slice(0, 10);
+}
 
 async function fetchText(url, opt = {}) {
   const r = await fetch(url, { headers: { 'User-Agent': UA, ...(opt.headers || {}) }, signal: AbortSignal.timeout(opt.timeout || 25000) });

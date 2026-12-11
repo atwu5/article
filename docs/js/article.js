@@ -55,7 +55,11 @@
     return ctx;
   }
 
-  function fmtDate(d) { return d ? d.slice(0, 10) : '—'; }
+  function fmtDate(d) {
+    const s = d ? String(d) : '';
+    if (/^\d{8}$/.test(s)) return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+    return s.slice(0, 10);
+  }
   function chgClass(v) { return v === null || v === undefined ? '' : (v >= 0 ? 'up' : 'down'); }
 
   /* ---------- 五段式百分位条 ---------- */
@@ -74,12 +78,16 @@
 
   /* ---------- 指标卡片 ---------- */
   function metricCards(items) {
-    return `<div class="metric-grid">${items.map(m => `
+    return `<div class="metric-grid">${items.map(raw => {
+      const m = Array.isArray(raw) ? { label: raw[0], value: raw[1], cls: raw[2] } : raw;
+      const val = m.value === undefined || m.value === null ? '—' : m.value;
+      return `
       <div class="metric-card${m.missing ? ' missing' : ''}">
         <div class="mc-label">${m.label}</div>
-        <div class="mc-value ${m.cls || ''}">${m.value}</div>
+        <div class="mc-value ${m.cls || ''}">${val}</div>
         <div class="mc-hint">${m.hint || ''}</div>
-      </div>`).join('')}</div>`;
+      </div>`;
+    }).join('')}</div>`;
   }
 
   /* ---------- 各 section 建造器（返回 {title, html, charts:[def...], texts:[...]}） ---------- */
@@ -257,6 +265,7 @@
 
   function buildSentiment(ctx, dateKey, sec) {
     const scale = ctx.scale;
+    const textsExtra = [];
     const rsiText = Rules.RULES.rsi.run(ctx.rsi, dateKey);
     const heatText = Rules.RULES.heat.run(ctx.amountPct5y, dateKey);
     const volText = ctx.vol !== null ? `近一年年化波动率 ${Calc.num(ctx.vol, 1)}%。` : null;
@@ -270,9 +279,11 @@
     const charts = [];
     const b = Charts.BUILDERS;
     ['sentBand' in b ? 'sentBand' : null, 'amountTrend', 'rsiHist'].forEach(id => { if (id && b[id]) { const d = b[id](ctx); if (d) charts.push(d); } });
-    if (sec.vixKey) { const d = b.vixHist(ctx); if (d) charts.push(d); const vTxt = Rules.RULES.volState.run(ctx.fred && ctx.fred[sec.vixKey] ? Calc.last(ctx.fred[sec.vixKey].map(x => x.v)) : null, ctx.fred && ctx.fred[sec.vixKey] ? Calc.percentile(ctx.fred[sec.vixKey].map(x => x.v), 5 * 244) : null, sec.vixLabel || 'VIX', dateKey); if (vTxt) texts2(vTxt); }
-    var texts2 = (t) => { textsExtra.push(t); };
-    var textsExtra = [];
+    if (sec.vixKey) {
+      const d = b.vixHist(ctx); if (d) charts.push(d);
+      const vTxt = Rules.RULES.volState.run(ctx.fred && ctx.fred[sec.vixKey] ? Calc.last(ctx.fred[sec.vixKey].map(x => x.v)) : null, ctx.fred && ctx.fred[sec.vixKey] ? Calc.percentile(ctx.fred[sec.vixKey].map(x => x.v), 5 * 244) : null, sec.vixLabel || 'VIX', dateKey);
+      if (vTxt) textsExtra.push(vTxt);
+    }
     const texts = [rsiText, heatText, volText, biasText].filter(Boolean);
     return {
       title: sec.title,

@@ -1,6 +1,6 @@
 {
   "date": "2026-12-11",
-  "generatedAt": "2026-12-11T03:37:18.198Z",
+  "generatedAt": "2026-12-11T05:43:44.769Z",
   "indices": {
     "cyb": {
       "status": "ok",
@@ -34,9 +34,9 @@
     },
     "ndx": {
       "status": "ok",
-      "tradeDate": "2026-12-09",
+      "tradeDate": "2026-12-10",
       "pe": false,
-      "rows": 10316
+      "rows": 2800
     },
     "spx": {
       "status": "ok",

@@ -495,8 +495,15 @@
 
   /* ================= 编辑器 ================= */
   function renderEditor(main, id) {
-    const art = App.articles[id];
-    if (!art) { main.appendChild(el('div', 'page muted', '文章不存在，请从总览重新生成。')); return; }
+    let art = App.articles[id];
+    if (!art) {
+      // 从链接直达时自动生成草稿
+      const m = id.match(/^(\w+):(\d{4}-\d{2}-\d{2}):(\w+)$/);
+      const snap = m && App.store.indices[m[1]];
+      if (!snap) { main.appendChild(el('div', 'page muted', '文章不存在，请从总览重新生成。')); return; }
+      art = A.generateArticle(m[1], m[2], m[3], snap, App.store.peers);
+      App.articles[id] = art; A.saveArticles(App.articles);
+    }
     App.editId = id; App.selectedModule = null;
     const wrap = el('div', 'editor');
     // 顶部操作栏
