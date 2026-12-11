@@ -885,15 +885,21 @@
 
   /* ================= 启动 ================= */
   async function boot(isRefresh) {
+    const loading = $('#main');
     try {
-      App.store = await Store.loadAll(key => { });
+      App.store = await Store.loadAll((key, ok, done, total) => {
+        if (loading && loading.innerHTML !== undefined) {
+          loading.innerHTML = '<div class="loading">正在加载数据快照…<br/><span style="font-size:12px;color:#89919D">'
+            + (typeof done === 'number' ? ('已完成 ' + done + ' / ' + total + ' 个指数（约 2MB，首次加载后浏览器会缓存）') : '') + '</span></div>';
+        }
+      });
       T.INDEX_KEYS_ORDER = Store.INDEX_KEYS;
       router();
     } catch (e) {
-      $('#main').innerHTML = `<div class="page"><div class="card" style="max-width:560px;margin:60px auto;">
+      if (loading) loading.innerHTML = `<div class="page"><div class="card" style="max-width:560px;margin:60px auto;">
         <h3 style="margin-top:0">数据快照不可用</h3>
         <p class="muted">${esc(e.message)}</p>
-        <p class="muted">本系统数据由仓库定时任务（GitHub Actions）每日采集生成。首次部署后请手动触发一次 "Update Data" 工作流，或等待下一个调度窗口。</p>
+        <p class="muted">若首次访问，请稍候 10 秒后点击重试；持续失败可尝试强制刷新（Cmd/Ctrl+Shift+R）。</p>
         <button class="btn primary" onclick="location.reload()">重试</button></div></div>`;
     }
   }

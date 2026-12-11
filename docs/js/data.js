@@ -14,10 +14,14 @@
     spx:    { name: '标普500',    code: 'SPX',       tencent: 'usINX',     market: '美股',  tz: 'America/New_York' }
   };
 
-  async function fetchJSON(url) {
-    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+  async function fetchJSON(url, timeoutMs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 25000);
+    try {
+      const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { signal: ctrl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(timer); }
   }
 
   // 快照缓存：localStorage 快照留档（离线可用），远端 manifest 更新时刷新
@@ -28,17 +32,19 @@
     const cache = readCache();
     let manifest = null;
     try { manifest = await fetchJSON('data/snapshots/manifest.json'); } catch (e) { manifest = null; }
-    if (!manifest || !manifest.date) throw new Error('远端无可用数据快照（可能首次部署尚未运行采集任务）');
+    if (!manifest || !manifest.date) throw new Error('无法获取数据快照清单（manifest.json），可能网络较慢或首次部署尚未运行采集任务，请稍后重试');
     const date = manifest.date;
     const out = { date, manifest, indices: {}, peers: null };
+    let done = 0;
     const tasks = INDEX_KEYS.map(async key => {
       let snap = cache[date] && cache[date][key];
       if (!snap) {
-        try { snap = await fetchJSON('data/snapshots/' + date + '/' + key + '.json'); }
+        try { snap = await fetchJSON('data/snapshots/' + date + '/' + key + '.json', 45000); }
         catch (e) { snap = null; }
       }
       out.indices[key] = snap;
-      if (onProgress) onProgress(key, !!snap);
+      done++;
+      if (onProgress) onProgress(key, !!snap, done, INDEX_KEYS.length);
     });
     const peerTask = fetchJSON('data/snapshots/' + date + '/peers.json').then(p => { out.peers = p; }).catch(() => { out.peers = null; });
     await Promise.all([...tasks, peerTask]);
