@@ -123,6 +123,115 @@
         }
       };
     },
+    // ETF 每日净申赎柱 + 累计线（flows[key]）
+    etfFlowChart(ctx) {
+      const fl = ctx.flows && ctx.flows[ctx.key];
+      if (!fl || !fl.daily || fl.daily.length < 2) return null;
+      const ds = fl.daily.map(r => r.d), nets = fl.daily.map(r => r.net);
+      let acc = 0; const cum = nets.map(v => +(acc += v).toFixed(1));
+      return {
+        title: `${ctx.name} ETF 估算净申赎`, unit: '亿元', range: `${ds[0]} ~ ${ds[ds.length - 1]}`,
+        render(el) {
+          return make(el, Object.assign(base(`${ctx.name} 跟踪ETF合计估算净申赎（亿元）`), {
+            xAxis: { type: 'category', data: ds, axisLabel: { color: SUB, fontSize: 12 }, axisLine: { lineStyle: { color: GRID } }, axisTick: { show: false } },
+            yAxis: [axisY('亿元'), { type: 'value', axisLabel: { color: SUB, fontSize: 12 }, splitLine: { show: false } }],
+            series: [
+              { name: '每日净申赎', type: 'bar', data: nets.map(v => ({ value: v, itemStyle: { color: v >= 0 ? UP : DOWN, borderRadius: 2 } })), barWidth: '60%' },
+              { name: '累计', type: 'line', yAxisIndex: 1, data: cum, showSymbol: false, lineStyle: { color: GOLD, width: 2 }, itemStyle: { color: GOLD } }
+            ],
+            legend: { top: 30, textStyle: { color: SUB, fontSize: 12 } }
+          }), 330);
+        }
+      };
+    },
+    // 涨跌家数分布
+    breadthDist(ctx) {
+      const b = ctx.breadth;
+      if (!b || !b.total) return null;
+      return {
+        title: 'A股涨跌家数分布', unit: '家', range: b.date || ctx.tradeDate,
+        render(el) {
+          const cats = ['上涨', '下跌', '平盘', '涨停(近似)', '跌停(近似)'];
+          const vals = [b.up, b.down, b.flat, b.limitUp, b.limitDown];
+          return make(el, Object.assign(base(`A股涨跌家数分布（统计样本 ${b.total} 只）`), {
+            xAxis: { type: 'category', data: cats, axisLabel: { color: SUB, fontSize: 12 }, axisLine: { lineStyle: { color: GRID } }, axisTick: { show: false } },
+            yAxis: axisY('家'),
+            series: [{ type: 'bar', data: vals.map((v, i) => ({ value: v, itemStyle: { color: i <= 2 ? (i === 1 ? DOWN : UP) : (i === 3 ? UP : DOWN), opacity: i <= 2 ? 1 : 0.75, borderRadius: 3 } })), barWidth: 26, label: { show: true, position: 'top', fontSize: 12, color: TEXT, formatter: p => p.value } }]
+          }), 300);
+        }
+      };
+    },
+    // 上涨占比历史趋势（广度历史积累）
+    breadthTrend(ctx) {
+      const h = ctx.breadthHist && ctx.breadthHist.byDate;
+      if (!h) return null;
+      const dates = Object.keys(h).sort();
+      if (dates.length < 5) return null;
+      const from = Math.max(0, dates.length - 250);
+      const ds = dates.slice(from), vals = ds.map(d => h[d].upRatio);
+      return {
+        title: 'A股上涨家数占比走势', unit: '%', range: `${ds[0]} ~ ${ds[ds.length - 1]}`,
+        render(el) {
+          return make(el, Object.assign(base('A股上涨家数占比（%，逐日积累）'), {
+            xAxis: axisX(ds), yAxis: axisY('%'),
+            series: [{ type: 'line', data: vals, showSymbol: false, lineStyle: { color: AUX[0], width: 1.8 }, itemStyle: { color: AUX[0] }, markLine: { symbol: 'none', silent: true, label: { fontSize: 12, color: SUB }, data: [{ yAxis: 70, name: '70%', lineStyle: { color: UP, type: 'dashed' } }, { yAxis: 30, name: '30%', lineStyle: { color: DOWN, type: 'dashed' } }] } }]
+          }), 300);
+        }
+      };
+    },
+    // 中证一级行业当日涨跌排行
+    industryBar(ctx) {
+      const ind = ctx.industry && ctx.industry.industries;
+      if (!ind || !ind.length) return null;
+      return {
+        title: '中证一级行业当日涨跌', unit: '%', range: ctx.industry.date || ctx.tradeDate,
+        render(el) {
+          const sorted = [...ind].sort((a, b) => (b.chg || 0) - (a.chg || 0));
+          return make(el, Object.assign(base('中证一级行业指数当日涨跌幅（%）'), {
+            xAxis: { type: 'category', data: sorted.map(x => x.name), axisLabel: { color: SUB, fontSize: 12, interval: 0, rotate: 30 }, axisLine: { lineStyle: { color: GRID } }, axisTick: { show: false } },
+            yAxis: axisY('%'),
+            series: [{ type: 'bar', data: sorted.map(x => ({ value: x.chg, itemStyle: { color: x.chg >= 0 ? UP : DOWN, borderRadius: 3 } })), barWidth: 22, label: { show: true, position: 'top', fontSize: 12, color: TEXT, formatter: p => p.value } }]
+          }), 330);
+        }
+      };
+    },
+    // 融资余额走势
+    marginChart(ctx) {
+      const m = ctx.margin;
+      if (!m || m.length < 60) return null;
+      const dates = m.map(r => r.d), vals = m.map(r => r.rzye);
+      const from = Math.max(0, dates.length - 500);
+      const cur = vals[vals.length - 1];
+      return {
+        title: 'A股融资余额走势', unit: '亿元', range: `${dates[from]} ~ ${dates[dates.length - 1]}`,
+        render(el) {
+          return make(el, Object.assign(base('A股融资余额（亿元，沪深两融合计）'), {
+            xAxis: axisX(dates.slice(from)), yAxis: axisY('亿元'),
+            series: [{ type: 'line', data: vals.slice(from), showSymbol: false, lineStyle: { color: AUX[1], width: 1.8 }, itemStyle: { color: AUX[1] }, markPoint: { symbol: 'circle', symbolSize: 7, itemStyle: { color: UP }, label: { fontSize: 12, color: TEXT, formatter: () => '当前 ' + cur } , data: [{ coord: [vals.length - 1 - from, cur] }] } }]
+          }), 320);
+        }
+      };
+    },
+    // 南向资金
+    southChart(ctx) {
+      const s = ctx.southbound;
+      if (!s || s.length < 5) return null;
+      const dates = s.map(r => r.d), nets = s.map(r => r.netBuy);
+      let acc = 0; const cum = nets.map(v => +(acc += v).toFixed(0));
+      return {
+        title: '南向资金净买入', unit: '亿港元', range: `${dates[0]} ~ ${dates[dates.length - 1]}`,
+        render(el) {
+          return make(el, Object.assign(base('南向资金每日净买入（亿港元，沪港通+深港通下港股通合计）'), {
+            xAxis: axisX(dates), yAxis: [axisY('亿'), { type: 'value', axisLabel: { color: SUB, fontSize: 12 }, splitLine: { show: false } }],
+            series: [
+              { name: '每日净买入', type: 'bar', data: nets.map(v => ({ value: v, itemStyle: { color: v >= 0 ? UP : DOWN, borderRadius: 2 } })), barWidth: '60%' },
+              { name: '累计', type: 'line', yAxisIndex: 1, data: cum, showSymbol: false, lineStyle: { color: GOLD, width: 2 }, itemStyle: { color: GOLD } }
+            ],
+            legend: { top: 30, textStyle: { color: SUB, fontSize: 12 } }
+          }), 330);
+        }
+      };
+    },
     peHistory(ctx) {
       if (!ctx.pe || !ctx.pe.series || ctx.pe.series.length < 60) return null;
       const s = ctx.pe.series;

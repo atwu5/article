@@ -836,10 +836,13 @@
       <tr><td>美元指数</td><td>FRED（DTWEXBGS 广义贸易加权）</td><td class="up">已接入</td><td>每日，口径已标注</td></tr>
       <tr><td>核心CPI/核心PCE/失业率</td><td>FRED（CPILFESL/PCEPILFE/UNRATE）</td><td class="up">已接入</td><td>月度</td></tr>
       <tr><td>美国高收益债信用利差</td><td>FRED（BAMLH0A0HYM2）</td><td class="up">已接入</td><td>每日</td></tr>
-      <tr><td>ETF份额/净申赎</td><td>—</td><td class="down">未接入（P1）</td><td>需基金份额历史数据源</td></tr>
-      <tr><td>成分股财务/盈利增速/ROE</td><td>—</td><td class="down">未接入（P1）</td><td>需财报数据源</td></tr>
-      <tr><td>行业权重/行业贡献/市场广度/涨跌家数</td><td>—</td><td class="down">未接入（P1）</td><td>需成分股与行业分类数据</td></tr>
-      <tr><td>南向资金</td><td>—</td><td class="down">未接入（P1）</td><td>需港交所披露数据源</td></tr>
+      <tr><td>ETF份额/净申赎（估算）</td><td>腾讯财经基金份额字段（Actions 逐日积累）</td><td class="up">已接入</td><td>净申赎=份额变化×收盘价估算，份额历史逐日积累满5个交易日后展示</td></tr>
+      <tr><td>全A涨跌家数/市场广度</td><td>新浪财经全市场快照</td><td class="up">已接入</td><td>收盘后采集约5500只A股，逐日积累</td></tr>
+      <tr><td>行业涨跌排行</td><td>中证一级行业指数日线</td><td class="up">已接入</td><td>10个一级行业</td></tr>
+      <tr><td>融资融券余额</td><td>东方财富两融历史</td><td class="up">已接入</td><td>沪深合计，全历史</td></tr>
+      <tr><td>南向资金</td><td>东方财富陆港通资金历史</td><td class="up">已接入</td><td>沪港通+深港通下港股通合计净买入</td></tr>
+      <tr><td>成分股财务/盈利增速/ROE</td><td>—</td><td class="down">未接入（P1）</td><td>需逐股财报聚合或授权数据源，工期较长</td></tr>
+      <tr><td>行业权重/行业贡献/集中度</td><td>—</td><td class="down">未接入</td><td>中证权重文件接口403，需授权数据源</td></tr>
     </tbody>`;
     wrap.appendChild(table);
     const acts = el('div', 'tpl-actions');

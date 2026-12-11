@@ -47,7 +47,17 @@
       if (onProgress) onProgress(key, !!snap, done, INDEX_KEYS.length);
     });
     const peerTask = fetchJSON('data/snapshots/' + date + '/peers.json').then(p => { out.peers = p; }).catch(() => { out.peers = null; });
-    await Promise.all([...tasks, peerTask]);
+    // 免费扩展数据（独立文件，失败不影响主流程）
+    const extras = [
+      ['data/market-cn.json', 'marketCN'], ['data/industry-cn.json', 'industry'],
+      ['data/flows.json', 'flows'], ['data/margin.json', 'margin'],
+      ['data/southbound.json', 'southbound'], ['data/hist/shares-history.json', 'sharesHist'],
+      ['data/hist/breadth-history.json', 'breadthHist']
+    ];
+    const extTasks = extras.map(async ([u, k]) => {
+      try { out[k] = await fetchJSON(u, 20000); } catch (e) { out[k] = null; }
+    });
+    await Promise.all([...tasks, peerTask, ...extTasks]);
     // 写缓存（逐个指数写，避免超限）
     const c = readCache();
     c[date] = {};

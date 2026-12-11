@@ -13,7 +13,7 @@
     const daily = snap.daily || [];
     const dates = daily.map(r => r[0]), closes = daily.map(r => r[2]);
     const scale = periodScale(period), unit = periodUnit(period);
-    const amounts = Calc.amountSeries(daily);
+    const amounts = key === 'hstech' ? null : Calc.amountSeries(daily); // 港股K线量纲不同，恒生科技不估算成交额
     const rsiArr = Calc.rsiSeries(closes, 14);
     const ctx = {
       key, name: snap.name, code: snap.code, market: snap.market,
@@ -42,6 +42,15 @@
       const p = peersData && peersData[pc];
       if (p && p.closes && p.closes.length > 60) ctx.relatives.push({ code: pc, name: p.name, dates: p.dates, closes: p.closes });
     });
+    // 免费扩展数据（Actions 采集的独立文件）
+    const S = (global.App && global.App.store) || {};
+    ctx.flows = S.flows || null;
+    ctx.margin = S.margin || null;
+    ctx.southbound = S.southbound || null;
+    ctx.breadthHist = S.breadthHist || null;
+    const isCN = ['cyb', 'kc50', 'hs300', 'szzs'].includes(key);
+    ctx.breadth = isCN && S.marketCN && S.marketCN.breadth ? Object.assign({ date: S.marketCN.date }, S.marketCN.breadth) : null;
+    ctx.industry = isCN && S.industry && S.industry.industries ? S.industry : null;
     // PE 百分位（3年/5年/10年窗口，样本不足返回 null）
     if (ctx.pe && ctx.pe.series && ctx.pe.series.length) {
       const vals = ctx.pe.series.map(r => r.v), cur = Calc.last(vals);
@@ -102,7 +111,10 @@
       case 'sentiment': return buildSentiment(ctx, dateKey, sec);
       case 'trend': return buildTrend(ctx, dateKey);
       case 'macro': return buildMacro(ctx, dateKey);
-      case 'flow': case 'structure': case 'growth':
+      case 'flow': return buildFlow(ctx, dateKey);
+      case 'southflow': return buildSouthflow(ctx, dateKey);
+      case 'market': return buildMarket(ctx, dateKey);
+      case 'structure': case 'growth':
         return { unavailable: sec.note || '所需数据源暂未接入。' };
       case 'watch': return buildWatch(ctx);
       default: return null;
@@ -147,6 +159,23 @@
         case 'hyOas': {
           const s = ctx.fred && ctx.fred.hyOas;
           if (s && s.length) { const v = Calc.last(s.map(x => x.v)); value = Calc.num(v, 2) + '%'; }
+          else { missing = true; value = '未接入'; }
+          break;
+        }
+        case 'etfFlow': {
+          const fl = ctx.flows && ctx.flows[ctx.key];
+          if (fl && fl.d5 !== null && fl.d5 !== undefined) { value = Calc.signedPoint(fl.d5, 2) + ' 亿（5日）'; cls = chgClass(fl.d5); }
+          else { missing = true; value = '积累中'; }
+          break;
+        }
+        case 'southbound': {
+          const s = ctx.southbound;
+          if (s && s.length) { const d5 = +s.slice(-5).reduce((a, b) => a + b.netBuy, 0).toFixed(1); value = Calc.signedPoint(d5, 1) + ' 亿（5日）'; cls = chgClass(d5); }
+          else { missing = true; value = '未接入'; }
+          break;
+        }
+        case 'breadth': {
+          if (ctx.breadth && ctx.breadth.total) { value = Calc.pctPoint(ctx.breadth.upRatio / 100) + '（' + ctx.breadth.up + '涨/' + ctx.breadth.down + '跌）'; }
           else { missing = true; value = '未接入'; }
           break;
         }
@@ -293,6 +322,89 @@
     };
   }
 
+  // ETF 净申赎（份额变化×收盘价估算，份额历史逐日积累）
+  function t_(key) { return global.Templates.TEMPLATES[key]; }
+  function buildFlow(ctx, dateKey) {
+    const fl = ctx.flows && ctx.flows[ctx.key];
+    if (!fl || !fl.daily || fl.daily.length < 2) {
+      return { title: 'ETF资金动向', unavailable: 'ETF份额历史正在逐日积累（数据源已接入：腾讯财经ETF份额字段），积累满 5 个交易日后自动展示净申赎图表。' };
+    }
+    const flowText = Rules.RULES.flow.run(fl.d5, fl.d20, dateKey);
+    const last = fl.daily[fl.daily.length - 1];
+    const items = [
+      ['最新单日净申赎', Calc.signedPoint(last.net, 2) + ' 亿', chgClass(last.net)],
+      ['近5日估算净申赎', Calc.signedPoint(fl.d5, 2) + ' 亿', chgClass(fl.d5)],
+      ['近20日估算净申赎', Calc.signedPoint(fl.d20, 2) + ' 亿', chgClass(fl.d20)],
+      ['跟踪ETF数', String(fl.etfCodes.length), '']
+    ];
+    const chart = Charts.BUILDERS.etfFlowChart(ctx);
+    return {
+      title: 'ETF资金动向',
+      html: `<p class="sec-lead">跟踪 ${t_(ctx.key).name} 的主要ETF合计（${fl.etfCodes.join(' / ')}）；${fl.note}。</p>` + metricCards(items) + `<p>${flowText || ''}</p>`,
+      charts: chart ? [chart] : [], texts: [flowText].filter(Boolean),
+      notes: ['净申赎为份额变化估算口径，不代表二级市场净买入，不作为买卖依据。']
+    };
+  }
+
+  // 南向资金 + 恒生科技ETF净申赎
+  function buildSouthflow(ctx, dateKey) {
+    const s = ctx.southbound;
+    const fl = ctx.flows && ctx.flows[ctx.key];
+    if ((!s || s.length < 5) && (!fl || !fl.daily || fl.daily.length < 2)) {
+      return { title: '南向资金', unavailable: '南向资金数据暂未接入，模块自动隐藏。' };
+    }
+    const items = [];
+    const texts = [];
+    const charts = [];
+    if (s && s.length >= 5) {
+      const last = s[s.length - 1];
+      const d5 = +s.slice(-5).reduce((a, b) => a + b.netBuy, 0).toFixed(1);
+      const d20 = +s.slice(-20).reduce((a, b) => a + b.netBuy, 0).toFixed(1);
+      items.push(['最新单日南向净买入', Calc.signedPoint(last.netBuy, 2) + ' 亿', chgClass(last.netBuy)]);
+      items.push(['近5日合计', Calc.signedPoint(d5, 1) + ' 亿', chgClass(d5)]);
+      items.push(['近20日合计', Calc.signedPoint(d20, 1) + ' 亿', chgClass(d20)]);
+      texts.push('南向资金口径为沪港通与深港通下港股通合计净买入；合计按可得披露日加总（近20个交易日内实际披露 ' + s.slice(-20).length + ' 日）。');
+      const c = Charts.BUILDERS.southChart(ctx); if (c) charts.push(c);
+    }
+    if (fl && fl.daily && fl.daily.length >= 2) {
+      items.push(['恒生科技ETF近5日净申赎', Calc.signedPoint(fl.d5, 2) + ' 亿', chgClass(fl.d5)]);
+      const c2 = Charts.BUILDERS.etfFlowChart(ctx); if (c2) charts.push(c2);
+      texts.push(Rules.RULES.flow.run(fl.d5, fl.d20, dateKey) || '');
+    }
+    return { title: '南向资金', html: `<p class="sec-lead">全港股市场资金与指数成分股资金不可混同：本文口径为全市场南向净买入及跟踪恒生科技的ETF估算净申赎。</p>` + metricCards(items) + `<p>${texts.join('')}</p>`, charts, texts };
+  }
+
+  // A股市场环境：赚钱效应 + 成交活跃度 + 行业轮动 + 融资余额（全A口径，非上证综指成分股数据）
+  function buildMarket(ctx, dateKey) {
+    const b = ctx.breadth;
+    if (!b || !b.total) return { title: 'A股赚钱效应与行业轮动', unavailable: '全市场涨跌家数数据暂未接入，模块自动隐藏。' };
+    const breadthText = Rules.RULES.breadth.run(b.upRatio / 100, dateKey);
+    const items = [
+      ['上涨家数', String(b.up), 'up'],
+      ['下跌家数', String(b.down), 'down'],
+      ['平盘家数', String(b.flat), ''],
+      ['涨停(近似)', String(b.limitUp), ''],
+      ['跌停(近似)', String(b.limitDown), ''],
+      ['涨跌幅中位数', Calc.signedPoint(b.median, 2) + '%', chgClass(b.median)],
+      ['上涨股票占比', Calc.pctPoint(b.upRatio / 100), ''],
+      ['全A成交额', Calc.num(b.amountAllYi, 0) + ' 亿', '']
+    ];
+    const charts = [];
+    ['breadthDist', 'breadthTrend', 'industryBar', 'marginChart'].forEach(id => { const d = Charts.BUILDERS[id](ctx); if (d) charts.push(d); });
+    let marginText = '';
+    if (ctx.margin && ctx.margin.length) {
+      const last = ctx.margin[ctx.margin.length - 1];
+      const prev = ctx.margin.length > 1 ? ctx.margin[ctx.margin.length - 2] : null;
+      marginText = `融资余额最新值 ${Calc.num(last.rzye, 0)} 亿元${prev ? `，较前一披露日${last.rzye - prev.rzye >= 0 ? '增加' : '减少'} ${Calc.num(Math.abs(last.rzye - prev.rzye), 0)} 亿元` : ''}；融资余额为两融市场整体数据，属市场环境指标。`;
+    }
+    return {
+      title: 'A股赚钱效应与行业轮动',
+      html: `<p class="sec-lead">以下为全A市场环境指标，不代表上证综指成分股数据；涨跌停按板块交易规则近似判定（主板±10%、创业板/科创板±20%、北交所±30%）。数据截止：${b.date || ''}。</p>`
+        + metricCards(items) + `<p>${breadthText || ''}</p><p>${marginText}</p>`,
+      charts, texts: [breadthText, marginText].filter(Boolean)
+    };
+  }
+
   function buildTrend(ctx, dateKey) {
     const t = Rules.RULES.trend.run(Calc.last(ctx.closes) > ctx.ma20, Calc.last(ctx.closes) > ctx.ma60, ctx.ma20 > ctx.ma60, dateKey);
     const charts = [Charts.BUILDERS.ma(ctx), Charts.BUILDERS.rsiHist(ctx)].filter(Boolean);
@@ -359,16 +471,22 @@
     // 标题（规则生成）
     const chg = ctx.chgPct !== null && ctx.chgPct !== undefined ? Math.abs(ctx.chgPct * 100).toFixed(2) + '%' : '';
     const dir = ctx.chgPct > 0 ? '上涨' : ctx.chgPct < 0 ? '下跌' : '走平';
-    const title = `${t.name}${periodLabel(period)}：收盘${dir}${chg ? ' ' + chg : ''}，PE处于${ctx.pePct && ctx.pePct.y5 !== null ? Calc.bandOf(ctx.pePct.y5) : '数据暂缺'}区间（${fmtDate(ctx.tradeDate)}）`;
+    const peBand = ctx.pePct && ctx.pePct.y5 !== null ? `，PE处于${Calc.bandOf(ctx.pePct.y5)}区间` : '';
+    const title = `${t.name}${periodLabel(period)}：收盘${dir}${chg ? ' ' + chg : ''}${peBand}（${fmtDate(ctx.tradeDate)}）`;
     return { ctx, sections, unavailable, title };
   }
 
   /* ---------- 底部数据来源与统计口径 ---------- */
-  function buildFooter(usedSources, key, period, snap, peersData) {
+  function buildFooter(usedSources, key, period, snap, peersData, ctx) {
     const t = global.Templates.TEMPLATES[key];
     const sources = [];
-    sources.push('指数行情及历史数据：腾讯财经公开接口（日 K 线，价格指数·本币口径）。');
-    usedSources.forEach(s => { if (!sources.includes(s)) sources.push(s); });
+    sources.push('指数行情及历史数据：腾讯财经公开接口（日 K 线，价格指数·本币口径）' + (snap.source && snap.source.includes('FRED') ? '；美股指数日线：FRED（' + 'NASDAQ100/SP500/DJIA' + '，收盘价）' : '') + '。');
+    (usedSources || []).forEach(s => { if (!sources.includes(s)) sources.push(s); });
+    if (ctx && ctx.breadth) sources.push('全A涨跌家数及成交额：新浪财经全市场快照（每日收盘后采集，约5500只A股）。');
+    if (ctx && ctx.flows && ctx.flows[key]) sources.push('ETF份额：腾讯财经基金快照份额字段；净申赎为份额变化估算。');
+    if (ctx && ctx.margin) sources.push('融资融券余额：东方财富两融历史数据（沪深合计）。');
+    if (ctx && ctx.southbound) sources.push('南向资金：东方财富陆港通资金历史（沪港通+深港通下港股通合计净买入）。');
+    if (ctx && ctx.industry) sources.push('行业涨跌：中证一级行业指数日线。');
     const calibers = [
       `本文跟踪指数：${t.name}（${t.code}）。`,
       '指数收益率为本币价格指数收益率；未特别标注即为价格指数口径，不含股息再投资。',
@@ -416,7 +534,7 @@
       const mod = Object.assign({}, m.module);
       if (at >= 0) modules.splice(at + 1, 0, mod); else modules.push(mod);
     });
-    const footer = buildFooter(snap.usedSources || ['指数估值数据：中证指数有限公司公开接口（PE-TTM，日线）'], key, period, snap, peersData);
+    const footer = buildFooter(snap.usedSources || ['指数估值数据：中证指数有限公司公开接口（PE-TTM，日线）'], key, period, snap, peersData, body.ctx);
     return {
       id: artId(key, date, period), key, date, period,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),

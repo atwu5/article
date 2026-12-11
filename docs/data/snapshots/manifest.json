@@ -1,12 +1,12 @@
 {
   "date": "2026-12-11",
-  "generatedAt": "2026-12-11T05:43:44.769Z",
+  "generatedAt": "2026-12-11T09:34:44.283Z",
   "indices": {
     "cyb": {
       "status": "ok",
       "tradeDate": "2026-12-11",
       "pe": false,
-      "rows": 1601
+      "rows": 1600
     },
     "kc50": {
       "status": "ok",
@@ -18,13 +18,13 @@
       "status": "ok",
       "tradeDate": "2026-12-11",
       "pe": true,
-      "rows": 1601
+      "rows": 1600
     },
     "szzs": {
       "status": "ok",
       "tradeDate": "2026-12-11",
       "pe": true,
-      "rows": 1601
+      "rows": 1600
     },
     "hstech": {
       "status": "ok",

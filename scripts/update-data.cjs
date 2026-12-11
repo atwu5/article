@@ -27,12 +27,16 @@ async function fetchJSON(url, opt) { return JSON.parse(await fetchText(url, opt)
 
 async function retry(fn, n = 3, wait = 4000) {
   for (let i = 0; i < n; i++) {
-    try { return await fn(); } catch (e) { if (i === n - 1) throw e; await new Promise(r => setTimeout(r, wait)); }
+    try { return await fn(); } catch (e) {
+      if (i === n - 1) throw e;
+      const w = wait * (i + 1) * (String(e.message).includes('501') ? 3 : 1); // 限流时加长退避
+      await new Promise(r => setTimeout(r, w));
+    }
   }
 }
 
 /* ---------- 腾讯日K（ifzq.gtimg.cn，CORS 开放，服务端/浏览器均可） ---------- */
-async function kline(code, count) {
+async function kline(code, count, min) {
   const raw = await retry(() => fetchJSON(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,${count},qfq`));
   const node = raw.data && raw.data[code] ? raw.data[code] : (raw.data && raw.data[code + '.OQ'] ? raw.data[code + '.OQ'] : null);
   const days = node && (node.day || node.qfqday);
@@ -41,7 +45,7 @@ async function kline(code, count) {
     // [date, open, close, high, low, volume, ...]
     return [r[0], parseFloat(r[1]), parseFloat(r[2]), parseFloat(r[3]), parseFloat(r[4]), parseFloat(r[5])];
   }).filter(r => isFinite(r[2]));
-  if (daily.length < 300) throw new Error('kline too short: ' + daily.length);
+  if (daily.length < (min || 300)) throw new Error('kline too short: ' + daily.length);
   return daily;
 }
 
@@ -82,6 +86,16 @@ function yoy(series) {
   return out;
 }
 
+/* ---------- 新浪日K备用源（A股，腾讯限流时降级） ---------- */
+async function klineSina(code, count) {
+  const txt = await retry(() => fetchText(`https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${code}&scale=240&ma=no&datalen=${count}`, { timeout: 30000 }));
+  const rows = JSON.parse(txt);
+  if (!Array.isArray(rows) || !rows.length) throw new Error('sina kline empty');
+  const daily = rows.map(r => [r.day, parseFloat(r.open), parseFloat(r.close), parseFloat(r.high), parseFloat(r.low), parseFloat(r.volume)]).filter(r => isFinite(r[2]));
+  if (daily.length < 300) throw new Error('sina kline too short: ' + daily.length);
+  return daily;
+}
+
 /* ---------- 指数定义 ---------- */
 const INDICES = [
   { key: 'cyb', name: '创业板指', code: '399006.SZ', tencent: 'sz399006', pe: null, fredIdx: null },
@@ -109,6 +123,123 @@ function dailyFromFred(series, min) {
 }
 
 /* ---------- 主流程 ---------- */
+/* ---------- A股市场广度（新浪全表，服务端分页） ---------- */
+async function cnBreadth() {
+  let page = 1, up = 0, down = 0, flat = 0, limitUp = 0, limitDown = 0;
+  const chgs = [];
+  let amountYuan = 0;
+  while (page <= 80) {
+    const txt = await retry(() => fetchText(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=${page}&num=100&sort=symbol&asc=1&node=hs_a`, { timeout: 30000 }));
+    let rows;
+    try { rows = JSON.parse(txt); } catch (e) { break; }
+    if (!Array.isArray(rows) || !rows.length) break;
+    for (const r of rows) {
+      const cp = parseFloat(r.changepercent);
+      if (!isFinite(cp) || !r.trade) continue;
+      chgs.push(cp);
+      if (cp > 0) up++; else if (cp < 0) down++; else flat++;
+      const c = String(r.code);
+      const lim = c.startsWith('68') || c.startsWith('30') ? 19.9 : (c.startsWith('92') || c.startsWith('43') || c.startsWith('83') || c.startsWith('87')) ? 29.9 : 9.9;
+      if (cp >= lim) limitUp++;
+      if (cp <= -lim) limitDown++;
+      amountYuan += parseFloat(r.amount) || 0;
+    }
+    page++;
+  }
+  if (chgs.length < 500) throw new Error('breadth rows too few: ' + chgs.length);
+  chgs.sort((a, b) => a - b);
+  const mid = chgs[Math.floor(chgs.length / 2)];
+  return {
+    total: chgs.length, up, down, flat, limitUp, limitDown,
+    median: +mid.toFixed(2), upRatio: +((up / chgs.length) * 100).toFixed(2),
+    amountAllYi: +(amountYuan / 1e8).toFixed(0)  // 新浪 amount 单位为元
+  };
+}
+
+/* ---------- 中证一级行业指数涨跌（ifzq 复用） ---------- */
+const CN_INDUSTRIES = [
+  ['sh000908', '能源'], ['sh000909', '原材料'], ['sh000910', '工业'], ['sh000911', '可选消费'],
+  ['sh000912', '主要消费'], ['sh000913', '医药卫生'], ['sh000914', '金融地产'], ['sh000915', '信息技术'],
+  ['sh000916', '电信业务'], ['sh000917', '公用事业']
+];
+async function cnIndustries() {
+  const out = [];
+  for (const [code, name] of CN_INDUSTRIES) {
+    const daily = await kline(code, 3, 2);
+    const n = daily.length;
+    const chg = n >= 2 ? +(((daily[n - 1][2] / daily[n - 2][2]) - 1) * 100).toFixed(2) : null;
+    out.push({ code, name, chg, close: daily[n - 1][2] });
+  }
+  return out;
+}
+
+/* ---------- ETF 份额快照（腾讯字段[72]）与净申赎估算 ---------- */
+const ETF_GROUPS = {
+  cyb: ['sz159915', 'sz159952'],
+  kc50: ['sh588000', 'sh588080'],
+  hs300: ['sh510300', 'sh510330', 'sz159919', 'sh510310'],
+  szzs: ['sh510760'],
+  hstech: ['sh513130', 'sh513180'],
+  ndx: ['sh513100', 'sh513300'],
+  spx: ['sh513500']
+};
+async function etfShares() {
+  const codes = [...new Set(Object.values(ETF_GROUPS).flat())];
+  const txt = await retry(() => fetchText('https://qt.gtimg.cn/q=' + codes.join(','), { timeout: 20000 }));
+  const dec = new TextDecoder('gbk').decode(await (await fetch('https://qt.gtimg.cn/q=' + codes.join(','))).arrayBuffer());
+  const out = {};
+  for (const line of dec.split(';')) {
+    const m = line.match(/v_(\w+)=/);
+    if (!m) continue;
+    const f = line.split('~');
+    if (f.length < 80) continue;
+    const code = m[1];
+    const share = parseFloat(f[72]);
+    const close = parseFloat(f[3]);
+    if (!isFinite(share) || share <= 0) continue;
+    out[code] = { share, close, name: f[1] };
+  }
+  if (Object.keys(out).length < codes.length / 2) throw new Error('etf shares partial: ' + Object.keys(out).length);
+  return out;
+}
+
+function mergeHist(file, date, record) {
+  let h = {};
+  try { h = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { }
+  h.byDate = h.byDate || {};
+  if (!h.byDate[date]) h.byDate[date] = record;
+  const dates = Object.keys(h.byDate).sort();
+  while (dates.length > 500) { delete h.byDate[dates.shift()]; }
+  fs.writeFileSync(file, JSON.stringify(h));
+  return h;
+}
+
+/* ---------- 融资融券余额（东财 RPTA_RZRQ_LSHJ，单位万元） ---------- */
+async function marginBalance() {
+  const raw = await retry(() => fetchJSON('https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_RZRQ_LSHJ&columns=ALL&pageSize=300&sortColumns=DIM_DATE&sortTypes=-1'));
+  const rows = raw.result && raw.result.data || [];
+  const out = rows.filter(r => r.RZYE).reverse().map(r => ({ d: fmtD(r.DIM_DATE), rzye: +(r.RZYE / 1e8).toFixed(0), rzmre: r.RZMRE ? +(r.RZMRE / 1e8).toFixed(0) : null }));
+  if (out.length < 60) throw new Error('margin too few: ' + out.length);
+  return out;
+}
+
+/* ---------- 南向资金（东财陆港通历史，MUTUAL_TYPE 003/004，万元） ---------- */
+async function southbound() {
+  const parts = await Promise.all(['003', '004'].map(t => retry(() => fetchJSON(`https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_MUTUAL_DEAL_HISTORY&columns=ALL&filter=(MUTUAL_TYPE%3D%22${t}%22)&pageSize=120&sortColumns=TRADE_DATE&sortTypes=-1`))));
+  const map = {};
+  for (const raw of parts) {
+    for (const r of (raw.result && raw.result.data || [])) {
+      const d = fmtD(r.TRADE_DATE);
+      const net = r.NET_DEAL_AMT;
+      if (net === null || net === undefined) continue;
+      map[d] = (map[d] || 0) + net;
+    }
+  }
+  const out = Object.entries(map).map(([d, netWan]) => ({ d, netBuy: +(netWan / 10000).toFixed(2) })).sort((a, b) => a.d.localeCompare(b.d)).slice(-250);
+  if (out.length < 60) throw new Error('southbound too few: ' + out.length);
+  return out;
+}
+
 async function main() {
   const date = todayBJ();
   const dir = path.join(OUT, date);
@@ -130,16 +261,26 @@ async function main() {
   // 1) 行情
   const klTasks = INDICES.map(ix => async () => {
     try {
+      // 今日快照已存在则复用（部分采集重跑时不重复请求）
+      const existPath = path.join(dir, ix.key + '.json');
+      if (fs.existsSync(existPath)) {
+        try { return { ix, daily: JSON.parse(fs.readFileSync(existPath, 'utf8')).daily }; } catch (e) { }
+      }
       if (ix.fredIdx) {
         const s = await retry(() => fredSeries(ix.fredIdx), 3);
         return { ix, daily: dailyFromFred(s, 900) };
       }
-      return { ix, daily: await kline(ix.tencent, 1600) };
+      let daily;
+      try { daily = await kline(ix.tencent, 1600); }
+      catch (e1) { daily = await klineSina(ix.tencent.slice(2), 1600); } // 腾讯限流时用新浪（A股）
+      return { ix, daily };
     } catch (e) { failures.push(`${ix.key} 行情: ${e.message}`); return { ix, daily: null }; }
   });
   const peerTasks = PEERS.map(p => async () => {
     try {
-      const daily = p.fredIdx ? dailyFromFred(await retry(() => fredSeries(p.fredIdx), 3), 900) : await kline(p.code, 1600);
+      let daily;
+      try { daily = p.fredIdx ? dailyFromFred(await retry(() => fredSeries(p.fredIdx), 3), 900) : await kline(p.code, 1600); }
+      catch (e1) { if (!p.fredIdx) daily = await klineSina(p.code, 1600); else throw e1; }
       return { p, daily };
     }
     catch (e) { failures.push(`peer ${p.code}: ${e.message}`); return { p, daily: null }; }
@@ -188,7 +329,7 @@ async function main() {
       quote: { close: daily[daily.length - 1][2], prevClose: daily[daily.length - 2][2], chgPct: +((daily[daily.length - 1][2] / daily[daily.length - 2][2] - 1) * 100).toFixed(2) },
       daily,
       pe: ix.pe && peByCode[ix.pe] ? Object.assign({ note: 'PE-TTM 历史百分位样本以接口实际覆盖为准' }, peByCode[ix.pe]) : null,
-      fred: (ix.key === 'ndx' || ix.key === 'spx') ? usFred : null
+      fred: ['hstech', 'ndx', 'spx'].includes(ix.key) ? usFred : null
     };
     fs.writeFileSync(path.join(dir, ix.key + '.json'), JSON.stringify(snap));
     manifestIndices[ix.key] = { status: 'ok', tradeDate: snap.tradeDate, pe: !!snap.pe, rows: daily.length };
@@ -197,13 +338,86 @@ async function main() {
   // peers.json
   if (Object.keys(peers).length) fs.writeFileSync(path.join(dir, 'peers.json'), JSON.stringify(peers));
 
-  // 5) manifest（保留最近 20 天快照目录）
-  const manifest = {
-    date, generatedAt: new Date().toISOString(),
-    indices: manifestIndices,
-    failures
-  };
-  fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  // 6) 免费扩展数据：广度/行业/ETF份额/融资余额/南向（逐项独立，失败不影响主流程）
+  fs.mkdirSync(path.join(ROOT, 'docs/data/hist'), { recursive: true });
+  const extra = {};
+  await pool([
+    async () => {
+      try {
+        const b = await cnBreadth();
+        extra.breadth = b;
+        mergeHist(path.join(ROOT, 'docs/data/hist/breadth-history.json'), date, b);
+        fs.writeFileSync(path.join(ROOT, 'docs/data/market-cn.json'), JSON.stringify({ date, breadth: b }));
+      } catch (e) { failures.push('广度: ' + e.message); }
+    },
+    async () => {
+      try {
+        const ind = await cnIndustries();
+        extra.industries = ind;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/industry-cn.json'), JSON.stringify({ date, industries: ind }));
+      } catch (e) { failures.push('行业: ' + e.message); }
+    },
+    async () => {
+      try {
+        const sh = await etfShares();
+        const rec = {};
+        Object.entries(sh).forEach(([c, v]) => { rec[c] = { share: v.share, close: v.close }; });
+        const hist = mergeHist(path.join(ROOT, 'docs/data/hist/shares-history.json'), date, rec);
+        // 净申赎估算：Δ份额 × 当日收盘价
+        const dates = Object.keys(hist.byDate).sort();
+        const flows = {};
+        for (const [key, codes] of Object.entries(ETF_GROUPS)) {
+          const daily = [];
+          for (let i = 1; i < dates.length; i++) {
+            const d = dates[i];
+            let net = 0, ok = true;
+            for (const c of codes) {
+              const cur = hist.byDate[d][c], prev = hist.byDate[dates[i - 1]][c];
+              if (!cur || !prev) { ok = false; break; }
+              net += (cur.share - prev.share) * (cur.close || 0);
+            }
+            if (ok) daily.push({ d, net: +(net / 1e8).toFixed(2) });
+          }
+          const d5 = daily.length >= 5 ? +daily.slice(-5).reduce((a, b) => a + b.net, 0).toFixed(2) : null;
+          const d20 = daily.length >= 20 ? +daily.slice(-20).reduce((a, b) => a + b.net, 0).toFixed(2) : null;
+          if (daily.length) flows[key] = { d5, d20, daily: daily.slice(-120), etfCodes: codes, note: '份额变化×收盘价估算，非二级市场净买入' };
+        }
+        extra.flows = flows;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/flows.json'), JSON.stringify(flows));
+      } catch (e) { failures.push('ETF份额: ' + e.message); }
+    },
+    async () => {
+      try {
+        const m = await marginBalance();
+        extra.margin = m;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/margin.json'), JSON.stringify(m));
+      } catch (e) { failures.push('融资余额: ' + e.message); }
+    },
+    async () => {
+      try {
+        const s = await southbound();
+        extra.southbound = s;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/southbound.json'), JSON.stringify(s));
+      } catch (e) { failures.push('南向: ' + e.message); }
+    }
+  ], 5);
+
+  // 7) manifest（采集不完整时不覆盖旧清单，避免线上数据变缺）
+  const okToday = Object.values(manifestIndices).filter(v => v.status === 'ok').length;
+  let prevManifest = null;
+  try { prevManifest = JSON.parse(fs.readFileSync(path.join(OUT, 'manifest.json'), 'utf8')); } catch (e) { }
+  const prevOk = prevManifest ? Object.values(prevManifest.indices || {}).filter(v => v.status === 'ok').length : 0;
+  const keepOld = prevManifest && okToday < 7 && okToday <= prevOk;
+  if (keepOld) {
+    console.log('WARN: today incomplete (' + okToday + '/7), keep manifest at ' + prevManifest.date);
+  } else {
+    const manifest = {
+      date, generatedAt: new Date().toISOString(),
+      indices: manifestIndices,
+      failures
+    };
+    fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  }
 
   const dirs = fs.readdirSync(OUT).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   for (const d of dirs.slice(0, Math.max(0, dirs.length - 20))) {
