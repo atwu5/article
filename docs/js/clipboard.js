@@ -15,6 +15,63 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
+  /* 把应用内 HTML 转成公众号兼容结构：
+   * CSS grid/flex 会被微信编辑器剥离 → 指标卡片、五段式估值条改写为 <table> + 全内联样式。
+   * 表格是公众号粘贴保留度最高的布局结构。 */
+  function convertToWechat(html) {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html || '';
+    // 指标卡片网格 → 表格（每行 2 个，适配手机宽度）
+    wrap.querySelectorAll('.metric-grid').forEach(grid => {
+      const cards = [...grid.querySelectorAll('.metric-card')];
+      if (!cards.length) { grid.remove(); return; }
+      const table = document.createElement('table');
+      table.setAttribute('style', 'width:100%;border-collapse:separate;border-spacing:5px 5px;margin:10px 0;');
+      for (let i = 0; i < cards.length; i += 2) {
+        const tr = document.createElement('tr');
+        for (let j = i; j < i + 2; j++) {
+          const td = document.createElement('td');
+          td.setAttribute('style', 'width:50%;background:#FBFAF7;border:1px solid #F0EBE0;padding:8px 10px;text-align:center;vertical-align:top;');
+          if (j < cards.length) {
+            const c = cards[j];
+            const label = c.querySelector('.mc-label'), value = c.querySelector('.mc-value'), hint = c.querySelector('.mc-hint');
+            const cls = value && value.className.includes('up') ? '#C0504D' : value && value.className.includes('down') ? '#1F7A57' : '#333333';
+            td.innerHTML = `<div style="font-size:12px;color:#89919D;line-height:1.5;">${label ? label.textContent : ''}</div>`
+              + `<div style="font-size:15px;font-weight:bold;line-height:1.6;color:${cls};">${value ? value.textContent : '—'}</div>`
+              + (hint && hint.textContent ? `<div style="font-size:10px;color:#B0B6BF;line-height:1.5;">${hint.textContent}</div>` : '');
+          } else {
+            td.setAttribute('style', td.getAttribute('style') + 'visibility:hidden;');
+          }
+          tr.appendChild(td);
+        }
+        table.appendChild(tr);
+      }
+      grid.replaceWith(table);
+    });
+    // 五段式估值条 → 表格 + 当前行
+    wrap.querySelectorAll('.pe-band-wrap').forEach(bw => {
+      const band = bw.querySelector('.pe-band');
+      const note = bw.querySelector('.pe-band-note');
+      const segs = [...(band ? band.querySelectorAll('.seg') : [])];
+      const marker = band ? band.querySelector('.marker') : null;
+      const t = document.createElement('table');
+      t.setAttribute('style', 'width:100%;border-collapse:separate;border-spacing:2px 0;margin:10px 0;');
+      const tr = document.createElement('tr');
+      segs.forEach(sg => {
+        const td = document.createElement('td');
+        const cur = sg.className.includes('cur');
+        td.setAttribute('style', 'width:20%;text-align:center;padding:6px 0;font-size:11px;color:' + (cur ? '#B89B60;font-weight:bold;background:#F5EFE3;border:1px solid #B89B60;' : '#7A6B4F;background:#EFE9DB;') + 'border-radius:3px;');
+        td.textContent = sg.textContent;
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+      const markerHtml = marker ? `<div style="font-size:12px;color:#B89B60;font-weight:bold;text-align:center;margin:6px 0 2px;">▲ 当前位置：${marker.querySelector('.val') ? marker.querySelector('.val').textContent : ''}</div>` : '';
+      bw.replaceWith(Object.assign(document.createElement('div'), { innerHTML: markerHtml + t.outerHTML + (note ? `<div style="font-size:12px;color:#89919D;text-align:center;margin:4px 0 10px;">${esc(note.textContent)}</div>` : '') }));
+    });
+    // 表格类数据 → 已是 div 结构时补内联（粗略）：无处理
+    return wrap.innerHTML;
+  }
+
   // 离屏渲染所有图表为 PNG dataURL（带缓存）
   const chartCache = {};
   function chartPNG(def, key) {
@@ -35,7 +92,7 @@
     // 把自动模块数据渲染为内联样式 HTML
     let html = '';
     const d = article.data;
-    html += `<p style="${F.p}">${d.lead || ''}</p>`;
+    html += `<p style="${F.p}">${convertToWechat(d.lead || '')}</p>`;
     return html;
   }
 
@@ -112,7 +169,7 @@
         const d = m.data || {};
         let s = `<section>`;
         s += `<h2 style="${F.h1}">${esc(String(seq).padStart(2, '0'))} ${esc(m.title)}</h2>`;
-        s += `<p style="${F.p}">${d.lead || ''}</p>`;
+        s += `<div style="${F.p}">${convertToWechat(d.lead || '')}</div>`;
         (def || []).forEach((c, i) => {
           const src = chartPNG(c, m.id + ':' + c.title);
           s += `<img src="${src}" style="${F.img}" alt="${esc(c.title)}"/>`;
