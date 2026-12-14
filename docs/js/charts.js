@@ -9,6 +9,7 @@
   function base(title) {
     return {
       backgroundColor: '#FFFFFF',
+      animation: false,  // 关键：导出 PNG 时截图发生在动画首帧会丢失全部曲线，必须关闭
       title: { text: title, left: 8, top: 4, textStyle: { color: TEXT, fontSize: 15, fontWeight: 600, fontFamily: 'inherit' } },
       grid: { left: 56, right: 24, top: 44, bottom: 40 },
       textStyle: { color: SUB, fontSize: 12 },
