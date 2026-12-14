@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-11",
-  "generatedAt": "2026-12-11T09:40:26.843Z",
+  "date": "2026-12-14",
+  "generatedAt": "2026-12-14T00:43:33.566Z",
   "indices": {
     "cyb": {
       "status": "ok",
@@ -12,7 +12,7 @@
       "status": "ok",
       "tradeDate": "2026-12-11",
       "pe": true,
-      "rows": 1601
+      "rows": 1600
     },
     "hs300": {
       "status": "ok",
@@ -34,15 +34,15 @@
     },
     "ndx": {
       "status": "ok",
-      "tradeDate": "2026-12-10",
+      "tradeDate": "2026-12-11",
       "pe": false,
       "rows": 2800
     },
     "spx": {
       "status": "ok",
-      "tradeDate": "2026-12-09",
+      "tradeDate": "2026-12-11",
       "pe": false,
-      "rows": 2512
+      "rows": 2514
     }
   },
   "failures": []

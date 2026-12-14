@@ -493,6 +493,14 @@ async function main() {
     fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2));
   }
 
+  // 运行日志（远端可查，诊断 Actions 环境下各源可用性）
+  try {
+    let runlog = [];
+    try { runlog = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/data/runlog.json'), 'utf8')); } catch (e) { }
+    runlog.unshift({ at: new Date().toISOString(), only: ONLY || 'all', ok: okToday, keptOld: !!keepOld, failures: failures.slice(0, 30) });
+    fs.writeFileSync(path.join(ROOT, 'docs/data/runlog.json'), JSON.stringify(runlog.slice(0, 30), null, 1));
+  } catch (e) { }
+
   const dirs = fs.readdirSync(OUT).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   for (const d of dirs.slice(0, Math.max(0, dirs.length - 20))) {
     fs.rmSync(path.join(OUT, d), { recursive: true, force: true });
