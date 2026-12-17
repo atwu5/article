@@ -48,8 +48,11 @@
     ctx.margin = S.margin || null;
     ctx.southbound = S.southbound || null;
     ctx.breadthHist = S.breadthHist || null;
+    ctx.valuationHist = S.valuationHist || null;
     const isCN = ['cyb', 'kc50', 'hs300', 'szzs'].includes(key);
     ctx.breadth = isCN && S.marketCN && S.marketCN.breadth ? Object.assign({ date: S.marketCN.date }, S.marketCN.breadth) : null;
+    ctx.valuation = isCN && S.marketCN && S.marketCN.breadth && S.marketCN.breadth.valuation ? S.marketCN.breadth.valuation : null;
+    ctx.holdings = isCN && S.holdings && S.holdings[key] ? S.holdings[key] : null;
     ctx.industry = isCN && S.industry && S.industry.industries ? S.industry : null;
     // PE 百分位（3年/5年/10年窗口，样本不足返回 null）
     if (ctx.pe && ctx.pe.series && ctx.pe.series.length) {
@@ -115,7 +118,7 @@
       case 'southflow': return buildSouthflow(ctx, dateKey);
       case 'market': return buildMarket(ctx, dateKey);
       case 'structure': case 'growth':
-        return { unavailable: sec.note || '所需数据源暂未接入。' };
+        return buildStructure(ctx, dateKey, sec);
       case 'watch': return buildWatch(ctx);
       default: return null;
     }
@@ -390,18 +393,36 @@
       ['全A成交额', Calc.num(b.amountAllYi, 0) + ' 亿', '']
     ];
     const charts = [];
-    ['breadthDist', 'breadthTrend', 'industryBar', 'marginChart'].forEach(id => { const d = Charts.BUILDERS[id](ctx); if (d) charts.push(d); });
+    ['breadthDist', 'breadthTrend', 'valuationTrend', 'marginChart'].forEach(id => { const d = Charts.BUILDERS[id](ctx); if (d) charts.push(d); });
     let marginText = '';
     if (ctx.margin && ctx.margin.length) {
       const last = ctx.margin[ctx.margin.length - 1];
       const prev = ctx.margin.length > 1 ? ctx.margin[ctx.margin.length - 2] : null;
-      marginText = `融资余额最新值 ${Calc.num(last.rzye, 0)} 亿元${prev ? `，较前一披露日${last.rzye - prev.rzye >= 0 ? '增加' : '减少'} ${Calc.num(Math.abs(last.rzye - prev.rzye), 0)} 亿元` : ''}；融资余额为两融市场整体数据，属市场环境指标。`;
+      const nmcYi = ctx.valuation && ctx.valuation.nmcFloatYi ? ctx.valuation.nmcFloatYi : null;
+      const ratioTxt = nmcYi ? `；约占全A流通市值 ${(last.rzye / nmcYi * 100).toFixed(2)}%（流通市值 ${Calc.num(nmcYi, 0)} 亿元）` : '';
+      marginText = `融资余额最新值 ${Calc.num(last.rzye, 0)} 亿元${prev ? `，较前一披露日${last.rzye - prev.rzye >= 0 ? '增加' : '减少'} ${Calc.num(Math.abs(last.rzye - prev.rzye), 0)} 亿元` : ''}${ratioTxt}；融资余额为两融市场整体数据，属市场环境指标。`;
     }
+    // 估值温度（全A口径，非指数官方PE）
+    const v = ctx.valuation;
+    let valuationCards = '', valuationText = '';
+    if (v && v.peMedian !== null && v.peMedian !== undefined) {
+      valuationText = Rules.RULES.marketValuation.run(v, dateKey) || '';
+      const turn = v.turnoverMedian !== null && v.turnoverMedian !== undefined ? [['全A中位换手率', v.turnoverMedian.toFixed(2) + '%', '']] : [];
+      valuationCards = metricCards([
+        ['全A中位PE-TTM', v.peMedian.toFixed(1) + ' 倍', ''],
+        ['全A中位PB', v.pbMedian !== null && v.pbMedian !== undefined ? v.pbMedian.toFixed(2) : '—', ''],
+        ['破净股占比', v.bnvRate !== null && v.bnvRate !== undefined ? v.bnvRate.toFixed(2) + '%' : '—', ''],
+        ...turn,
+        ['全A流通市值', v.nmcFloatYi ? Calc.num(v.nmcFloatYi, 0) + ' 亿' : '—', '']
+      ]);
+    }
+    // 成分集中度块移至 buildStructure（行业与龙头贡献分节），此处不再重复
     return {
       title: 'A股赚钱效应与行业轮动',
       html: `<p class="sec-lead">以下为全A市场环境指标，不代表上证综指成分股数据；涨跌停按板块交易规则近似判定（主板±10%、创业板/科创板±20%、北交所±30%）。数据截止：${b.date || ''}。</p>`
-        + metricCards(items) + `<p>${breadthText || ''}</p><p>${marginText}</p>`,
-      charts, texts: [breadthText, marginText].filter(Boolean)
+        + metricCards(items) + `<p>${breadthText || ''}</p><p>${marginText}</p>`
+        + (valuationCards ? `<h3>全A估值温度</h3>${valuationCards}<p>${valuationText}</p>` : ''),
+      charts, texts: [breadthText, marginText, valuationText].filter(Boolean)
     };
   }
 
@@ -437,6 +458,35 @@
       title: '宏观与流动性环境',
       html: `<p class="sec-lead">宏观数据使用最新公布值，月度指标注明报告期。</p>` + metricCards(items),
       charts, texts: []
+    };
+  }
+
+  // 行业与龙头贡献：行业涨跌（中证一级行业）+ 跟踪ETF季报前十大持仓集中度
+  function buildStructure(ctx, dateKey, sec) {
+    const ind = ctx.industry && ctx.industry.industries;
+    const hd = ctx.holdings;
+    if (!ind && !hd) return { unavailable: (sec && sec.note) || '行业权重与成分股分类数据暂未接入，模块自动隐藏。' };
+    const charts = [];
+    const hb = Charts.BUILDERS.industryBar(ctx); if (hb) charts.push(hb);
+    const hdb = Charts.BUILDERS.holdingsBar(ctx); if (hdb) charts.push(hdb);
+    const parts = [];
+    let holdingsText = '';
+    if (hd && hd.holdings && hd.holdings.length) {
+      holdingsText = Rules.RULES.concentration.run(hd, dateKey) || '';
+      const lead = hd.holdings.slice(0, 3).map(x => `${x.name} ${x.pct}%${x.chg !== null && x.chg !== undefined ? `（今${x.chg >= 0 ? '涨' : '跌'} ${Math.abs(x.chg).toFixed(2)}%）` : ''}`).join('、');
+      parts.push(`<p class="sec-lead">成分权重采用跟踪该指数的代表性ETF季报前十大持仓口径（${hd.quarter}，非指数官方权重，季度更新）。前三大权重：${lead}。</p><p>${holdingsText}</p>`);
+    }
+    let indText = '';
+    if (ind) {
+      const sorted = [...ind].sort((a, b) => (b.chg || 0) - (a.chg || 0));
+      const topUp = sorted[0], topDown = sorted[sorted.length - 1];
+      indText = `当日中证一级行业中，${topUp.name}领涨 ${Calc.signedPoint(topUp.chg, 2)}%，${topDown.name}领跌 ${Calc.signedPoint(topDown.chg, 2)}%；行业口径为一级行业指数整体涨跌，非成分股加权贡献。`;
+      parts.push(`<p class="sec-lead">行业涨跌为中证一级行业指数当日表现，非指数成分股加权贡献。</p><p>${indText}</p>`);
+    }
+    return {
+      title: (sec && sec.title) || '行业与龙头贡献',
+      html: parts.join(''), charts,
+      texts: [holdingsText, indText].filter(Boolean)
     };
   }
 
@@ -487,6 +537,8 @@
     if (ctx && ctx.margin) sources.push('融资融券余额：东方财富两融历史数据（沪深合计）。');
     if (ctx && ctx.southbound) sources.push('南向资金：东方财富陆港通资金历史（沪港通+深港通下港股通合计净买入）。');
     if (ctx && ctx.industry) sources.push('行业涨跌：中证一级行业指数日线。');
+    if (ctx && ctx.valuation) sources.push('全A估值温度：新浪财经全市场快照自带 PE-TTM/PB/流通市值字段计算中位数与破净率（全A口径，非指数官方估值）。');
+    if (ctx && ctx.holdings) sources.push('成分集中度：天天基金F10跟踪ETF季报前十大持仓占净值（ETF持仓口径，非指数官方权重，季度更新）。');
     const calibers = [
       `本文跟踪指数：${t.name}（${t.code}）。`,
       '指数收益率为本币价格指数收益率；未特别标注即为价格指数口径，不含股息再投资。',

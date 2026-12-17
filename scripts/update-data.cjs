@@ -123,11 +123,12 @@ function dailyFromFred(series, min) {
 }
 
 /* ---------- 主流程 ---------- */
-/* ---------- A股市场广度（新浪全表，服务端分页） ---------- */
+/* ---------- A股市场广度 + 估值温度（新浪全表，服务端分页） ----------
+ * per/pb/turnoverratio/nmc 白嫖自快照：中位PE、破净率、中位换手、流通市值总量。 */
 async function cnBreadth() {
   let page = 1, up = 0, down = 0, flat = 0, limitUp = 0, limitDown = 0;
-  const chgs = [];
-  let amountYuan = 0;
+  const chgs = [], pers = [], pbs = [], turns = [];
+  let amountYuan = 0, nmcYuan = 0;
   while (page <= 80) {
     const txt = await retry(() => fetchText(`https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData?page=${page}&num=100&sort=symbol&asc=1&node=hs_a`, { timeout: 30000 }));
     let rows;
@@ -142,17 +143,30 @@ async function cnBreadth() {
       const lim = c.startsWith('68') || c.startsWith('30') ? 19.9 : (c.startsWith('92') || c.startsWith('43') || c.startsWith('83') || c.startsWith('87')) ? 29.9 : 9.9;
       if (cp >= lim) limitUp++;
       if (cp <= -lim) limitDown++;
-      amountYuan += parseFloat(r.amount) || 0;
+      amountYuan += parseFloat(r.amount) || 0;   // 新浪 amount 单位：元
+      nmcYuan += (parseFloat(r.nmc) || 0) * 1e4;       // nmc 流通市值 单位：万元
+      const per = parseFloat(r.per), pb = parseFloat(r.pb), tr = parseFloat(r.turnoverratio);
+      if (isFinite(per) && per > 0 && per < 300) pers.push(per);
+      if (isFinite(pb) && pb > 0 && pb < 50) pbs.push(pb);
+      if (isFinite(tr) && tr >= 0) turns.push(tr);
     }
     page++;
   }
   if (chgs.length < 500) throw new Error('breadth rows too few: ' + chgs.length);
-  chgs.sort((a, b) => a - b);
-  const mid = chgs[Math.floor(chgs.length / 2)];
+  const median = arr => { const a = [...arr].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
   return {
     total: chgs.length, up, down, flat, limitUp, limitDown,
-    median: +mid.toFixed(2), upRatio: +((up / chgs.length) * 100).toFixed(2),
-    amountAllYi: +(amountYuan / 1e8).toFixed(0)  // 新浪 amount 单位为元
+    median: +median(chgs).toFixed(2), upRatio: +((up / chgs.length) * 100).toFixed(2),
+    amountAllYi: +(amountYuan / 1e8).toFixed(0),
+    valuation: {
+      peMedian: pers.length > 1000 ? +median(pers).toFixed(2) : null,
+      peMean: pers.length > 1000 ? +(pers.reduce((a, b) => a + b, 0) / pers.length).toFixed(2) : null,
+      pbMedian: pbs.length > 1000 ? +median(pbs).toFixed(2) : null,
+      bnvRate: pbs.length > 1000 ? +((pbs.filter(p => p < 1).length / chgs.length) * 100).toFixed(2) : null,
+      turnoverMedian: turns.length > 1000 ? +median(turns).toFixed(2) : null,
+      nmcFloatYi: +(nmcYuan / 1e8).toFixed(0),
+      sample: pers.length
+    }
   };
 }
 
@@ -243,6 +257,63 @@ async function southbound() {
 /* ---------- 单项采集入口：GIW_ONLY=breadth|industry|etf|margin|southbound|pe ---------- */
 const ONLY = process.env.GIW_ONLY || (process.argv.find(a => a.startsWith('--only=')) || '').split('=')[1] || '';
 
+/* ---------- ETF季报前十大持仓（天天基金F10，gb2312 HTML） ---------- */
+async function topHoldings(etfCode) {
+  const year = new Date().getFullYear();
+  const months = [12, 9, 6, 3];
+  for (const y of [year, year - 1]) {
+    for (const m of months) {
+      let txt = null;
+      for (let att = 0; att < 3 && !txt; att++) {
+        if (att) await new Promise(r => setTimeout(r, 1500));
+        try { txt = await fetchText(`http://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc&code=${etfCode}&year=${y}&month=${m}`, { timeout: 20000, headers: { Referer: 'http://fundf10.eastmoney.com/ccmx_' + etfCode + '.html' } }); } catch (e) { }
+      }
+      if (!txt || txt.includes('404')) continue;
+      const rows = [];
+      const trs = txt.match(/<tr>[\s\S]*?<\/tr>/g) || [];
+      for (const tr of trs) {
+        const cm = tr.match(/unify\/r\/[\d.]+\.(\d{6})['"]/);
+        const nm = tr.match(/'tol'><a[^>]*>([^<]+)<\/a>/);
+        const ps = tr.match(/([0-9.]+)%/g);
+        if (cm && nm && ps) rows.push({ code: cm[1], name: nm[1], pct: +ps[ps.length - 1].replace('%', '') });
+      }
+      if (rows.length >= 5) {
+        const seen = new Set();
+        return rows.filter(r => !seen.has(r.code) && seen.add(r.code)).slice(0, 10).map(r => ({ code: r.code, name: r.name, pct: r.pct, quarter: y + 'Q' + Math.ceil(m / 3) }));
+      }
+    }
+  }
+  throw new Error('no holdings found: ' + etfCode);
+}
+
+async function collectHoldings(date, failures) {
+  const primaries = { cyb: 'sz159915', kc50: 'sh588000', hs300: 'sh510300', szzs: 'sh510760', hstech: 'sh513130', ndx: 'sh513100', spx: 'sh513500' };
+  const out = {};
+  for (const [key, etf] of Object.entries(primaries)) {
+    await new Promise(r => setTimeout(r, 1200));
+    try {
+      const code6 = etf.slice(2);
+      const holdings = await topHoldings(code6);
+      // 当日涨跌：腾讯快照
+      const qts = holdings.map(h => h.code.length === 5 ? 'hk' + h.code : (h.code.startsWith('6') ? 'sh' + h.code : 'sz' + h.code));
+      const dec = new TextDecoder('gbk').decode(await (await fetch('https://qt.gtimg.cn/q=' + qts.join(','))).arrayBuffer());
+      const map = {};
+      for (const line of dec.split(';')) {
+        const m = line.match(/v_(\w+)=/);
+        if (!m) continue;
+        const f = line.split('~');
+        if (f.length > 33) map[m[1].toUpperCase()] = parseFloat(f[32]);
+      }
+      holdings.forEach(h => {
+        const q = h.code.length === 5 ? ('HK' + h.code) : (h.code.startsWith('6') ? 'SH' + h.code : 'SZ' + h.code);
+        h.chg = isFinite(map[q]) ? map[q] : null;
+      });
+      out[key] = { etf: etf.slice(2), quarter: holdings[0].quarter, holdings, cr10: +holdings.reduce((a, b) => a + (b.pct || 0), 0).toFixed(2), date };
+    } catch (e) { failures.push(`持仓 ${key}: ${e.message}`); }
+  }
+  return out;
+}
+
 async function main() {
   const date = todayBJ();
   const dir = path.join(OUT, date);
@@ -288,6 +359,7 @@ async function main() {
           if (ONLY === 'breadth') {
             const b = await cnBreadth();
             mergeHist(path.join(ROOT, 'docs/data/hist/breadth-history.json'), date, b);
+            if (b.valuation) mergeHist(path.join(ROOT, 'docs/data/hist/valuation-history.json'), date, b.valuation);
             fs.writeFileSync(path.join(ROOT, 'docs/data/market-cn.json'), JSON.stringify({ date, breadth: b }));
           } else if (ONLY === 'industry') {
             const ind = await cnIndustries();
@@ -320,6 +392,9 @@ async function main() {
             fs.writeFileSync(path.join(ROOT, 'docs/data/margin.json'), JSON.stringify(await marginBalance()));
           } else if (ONLY === 'southbound') {
             fs.writeFileSync(path.join(ROOT, 'docs/data/southbound.json'), JSON.stringify(await southbound()));
+          } else if (ONLY === 'holdings') {
+            const out = await collectHoldings(date, failures);
+            if (Object.keys(out).length) fs.writeFileSync(path.join(ROOT, 'docs/data/holdings.json'), JSON.stringify(out));
           }
         } catch (e) { failures.push(`${ONLY}: ${e.message}`); }
       };
@@ -421,8 +496,19 @@ async function main() {
         const b = await cnBreadth();
         extra.breadth = b;
         mergeHist(path.join(ROOT, 'docs/data/hist/breadth-history.json'), date, b);
+        if (b.valuation) mergeHist(path.join(ROOT, 'docs/data/hist/valuation-history.json'), date, b.valuation);
         fs.writeFileSync(path.join(ROOT, 'docs/data/market-cn.json'), JSON.stringify({ date, breadth: b }));
       } catch (e) { failures.push('广度: ' + e.message); }
+    },
+    async () => {
+      // 跟踪ETF季报前十大持仓 → 集中度与龙头涨跌贡献（ETF持仓口径）
+      try {
+        const out = await collectHoldings(date, failures);
+        if (Object.keys(out).length) {
+          extra.holdings = out;
+          fs.writeFileSync(path.join(ROOT, 'docs/data/holdings.json'), JSON.stringify(out));
+        }
+      } catch (e) { failures.push('持仓: ' + e.message); }
     },
     async () => {
       try {

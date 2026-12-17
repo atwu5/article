@@ -53,7 +53,9 @@
       ['data/market-cn.json', 'marketCN'], ['data/industry-cn.json', 'industry'],
       ['data/flows.json', 'flows'], ['data/margin.json', 'margin'],
       ['data/southbound.json', 'southbound'], ['data/hist/shares-history.json', 'sharesHist'],
-      ['data/hist/breadth-history.json', 'breadthHist']
+      ['data/hist/breadth-history.json', 'breadthHist'],
+      ['data/holdings.json', 'holdings'],
+      ['data/hist/valuation-history.json', 'valuationHist']
     ];
     const extTasks = extras.map(async ([u, k]) => {
       try { out[k] = await fetchJSON(u, 20000); } catch (e) { out[k] = null; }

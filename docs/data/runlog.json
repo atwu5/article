@@ -1,5 +1,20 @@
 [
  {
+  "at": "2026-12-16T09:46:25.215Z",
+  "only": "all",
+  "ok": 7,
+  "keptOld": false,
+  "failures": [
+   "持仓 cyb: no holdings found: 159915",
+   "持仓 kc50: no holdings found: 588000",
+   "持仓 hs300: no holdings found: 510300",
+   "持仓 szzs: no holdings found: 510760",
+   "持仓 hstech: no holdings found: 513130",
+   "持仓 ndx: no holdings found: 513100",
+   "持仓 spx: no holdings found: 513500"
+  ]
+ },
+ {
   "at": "2026-12-14T00:43:33.568Z",
   "only": "all",
   "ok": 7,

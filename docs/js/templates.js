@@ -69,6 +69,7 @@
         { id: 'valuation', title: '核心资产估值', type: 'valuation', charts: ['peBand', 'peHistory'],
           note: '股息率数据暂未接入免费公开接口。' },
         { id: 'flow', title: '资金与交易情绪', type: 'flow' },
+        { id: 'structure', title: '行业与龙头贡献', type: 'structure' },
         { id: 'sentiment', title: '交易情绪', type: 'sentiment', charts: ['sentBand', 'amountTrend', 'rsiHist'] },
         { id: 'watch', title: '后续值得关注的指标变化', type: 'watch' }
       ],
@@ -86,6 +87,7 @@
         { id: 'valuation', title: '市场估值', type: 'valuation', charts: ['peBand', 'peHistory'],
           note: '全A数据属市场环境指标，不表述为上证综指成分股数据。' },
         { id: 'market', title: 'A股赚钱效应与行业轮动', type: 'market' },
+        { id: 'structure', title: '行业与龙头贡献', type: 'structure' },
         { id: 'sentiment', title: '市场成交活跃度', type: 'sentiment', charts: ['sentBand', 'amountTrend', 'rsiHist'],
           note: '融资余额数据暂未接入；全A成交额为沪深两大指数成交估算加总口径。' },
         { id: 'trend', title: '市场趋势', type: 'trend', charts: ['ma', 'rsiHist'] },

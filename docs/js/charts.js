@@ -196,6 +196,39 @@
         }
       };
     },
+    // 全A中位PE-TTM走势（估值历史积累，≥5点才出图）
+    valuationTrend(ctx) {
+      const h = ctx.valuationHist && ctx.valuationHist.byDate;
+      if (!h) return null;
+      const dates = Object.keys(h).sort().filter(d => h[d] && h[d].peMedian !== null && h[d].peMedian !== undefined);
+      if (dates.length < 5) return null;
+      const ds = dates.slice(-250), vals = ds.map(d => h[d].peMedian);
+      return {
+        title: '全A估值中位数走势', unit: '倍', range: `${ds[0]} ~ ${ds[ds.length - 1]}`,
+        render(el) {
+          return make(el, Object.assign(base('全A中位市盈率PE-TTM走势（倍，逐日积累）'), {
+            xAxis: axisX(ds), yAxis: axisY('倍'),
+            series: [{ type: 'line', data: vals, showSymbol: ds.length < 60, lineStyle: { color: AUX[1], width: 1.8 }, itemStyle: { color: AUX[1] }, markLine: { symbol: 'none', silent: true, label: { fontSize: 12, color: SUB }, data: [{ yAxis: 20, name: '低位阈值20', lineStyle: { color: DOWN, type: 'dashed' } }, { yAxis: 35, name: '偏高阈值35', lineStyle: { color: UP, type: 'dashed' } }] } }]
+          }), 300);
+        }
+      };
+    },
+    // 跟踪ETF季报前十大持仓占比（ETF持仓口径，非指数官方权重）
+    holdingsBar(ctx) {
+      const h = ctx.holdings;
+      if (!h || !h.holdings || !h.holdings.length) return null;
+      return {
+        title: `跟踪ETF前十大持仓（${h.quarter}）`, unit: '%', range: `CR10 ${h.cr10}%｜${h.etf}`,
+        render(el) {
+          const hs = h.holdings;
+          return make(el, Object.assign(base(`跟踪ETF季报前十大持仓占净值（%，${h.quarter}）`), {
+            xAxis: { type: 'category', data: hs.map(x => x.name), axisLabel: { color: SUB, fontSize: 11, interval: 0, rotate: 30 }, axisLine: { lineStyle: { color: GRID } }, axisTick: { show: false } },
+            yAxis: axisY('%'),
+            series: [{ type: 'bar', data: hs.map((x, i) => ({ value: x.pct, itemStyle: { color: i === 0 ? GOLD : AUX[0], opacity: 1 - i * 0.06, borderRadius: 3 } })), barWidth: 20, label: { show: true, position: 'top', fontSize: 11, color: TEXT, formatter: p => p.value } }]
+          }), 320);
+        }
+      };
+    },
     // 融资余额走势
     marginChart(ctx) {
       const m = ctx.margin;

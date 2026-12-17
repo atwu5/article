@@ -1,67 +1,57 @@
 {
-  "date": "2026-12-14",
-  "generatedAt": "2026-12-14T11:08:03.753Z",
+  "date": "2026-12-16",
+  "generatedAt": "2026-12-16T09:46:25.213Z",
   "indices": {
     "cyb": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-16",
       "pe": false,
       "rows": 1600
     },
     "kc50": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-16",
       "pe": true,
       "rows": 1600
     },
     "hs300": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-16",
       "pe": true,
       "rows": 1600
     },
     "szzs": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-16",
       "pe": true,
       "rows": 1600
     },
     "hstech": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-16",
       "pe": false,
-      "rows": 1572
+      "rows": 1575
     },
     "ndx": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-15",
       "pe": false,
       "rows": 2800
     },
     "spx": {
       "status": "ok",
-      "tradeDate": "2026-12-11",
+      "tradeDate": "2026-12-15",
       "pe": false,
-      "rows": 2514
+      "rows": 2512
     }
   },
   "failures": [
-    "peer usNDX: The operation was aborted due to timeout",
-    "peer usINX: The operation was aborted due to timeout",
-    "peer usDJI: The operation was aborted due to timeout",
-    "FRED DGS10: The operation was aborted due to timeout",
-    "FRED DGS2: The operation was aborted due to timeout",
-    "FRED DFII10: The operation was aborted due to timeout",
-    "FRED T10Y2Y: The operation was aborted due to timeout",
-    "FRED VIXCLS: The operation was aborted due to timeout",
-    "FRED VXNCLS: The operation was aborted due to timeout",
-    "FRED BAMLH0A0HYM2: The operation was aborted due to timeout",
-    "FRED DTWEXBGS: The operation was aborted due to timeout",
-    "FRED CPILFESL: The operation was aborted due to timeout",
-    "FRED PCEPILFE: The operation was aborted due to timeout",
-    "FRED UNRATE: The operation was aborted due to timeout",
-    "FRED NASDAQ100: The operation was aborted due to timeout",
-    "FRED SP500: The operation was aborted due to timeout",
-    "FRED DJIA: The operation was aborted due to timeout"
+    "持仓 cyb: no holdings found: 159915",
+    "持仓 kc50: no holdings found: 588000",
+    "持仓 hs300: no holdings found: 510300",
+    "持仓 szzs: no holdings found: 510760",
+    "持仓 hstech: no holdings found: 513130",
+    "持仓 ndx: no holdings found: 513100",
+    "持仓 spx: no holdings found: 513500"
   ]
 }

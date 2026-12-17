@@ -9,7 +9,7 @@ on:
       only:
         description: '只刷新哪类数据（all=全量）'
         type: choice
-        options: [all, breadth, industry, etf, margin, southbound, pe]
+        options: [all, breadth, industry, etf, margin, southbound, pe, holdings]
         default: all
 permissions:
   contents: write

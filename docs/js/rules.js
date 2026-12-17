@@ -105,6 +105,42 @@
         return pick(dateKey, 'rsi-' + kind, T[kind]);
       }
     },
+    // 全A估值温度（口径：全A中位数，非指数官方PE；阈值可追溯）。注意：RULES.valuation 已被指股PE百分位规则占用，此为市场口径规则
+    marketValuation: {
+      id: 'VALUATION',
+      run: (v, dateKey) => {
+        if (!v || v.peMedian === null || v.peMedian === undefined) return null;
+        const pe = v.peMedian, pb = v.pbMedian, bnv = v.bnvRate;
+        // 中位PE-TTM 分档阈值：<20 低位 / 20–35 中性 / 35–45 偏高 / >45 高位
+        let kind = pe < 20 ? 'low' : (pe < 35 ? 'mid' : (pe < 45 ? 'high' : 'vhigh'));
+        const pbTxt = pb !== null && pb !== undefined ? `，中位市净率 ${pb.toFixed(2)}` : '';
+        const bnvTxt = bnv !== null && bnv !== undefined ? `；破净股占比 ${bnv.toFixed(2)}%` : '';
+        const T = {
+          low: [`全A中位市盈率 ${pe.toFixed(1)} 倍，低于20倍阈值，估值处于低位区间。`, `全A估值中位数处于低位：中位PE ${pe.toFixed(1)} 倍${pbTxt}。`, `市场整体估值偏低，全A中位市盈率 ${pe.toFixed(1)} 倍（阈值20倍以下为低位）${pbTxt}${bnvTxt}。`],
+          mid: [`全A中位市盈率 ${pe.toFixed(1)} 倍，处于20–35倍中性区间。`, `全A估值处于中性区间：中位PE ${pe.toFixed(1)} 倍${pbTxt}。`, `市场估值中性，全A中位市盈率 ${pe.toFixed(1)} 倍（20–35倍区间）${pbTxt}${bnvTxt}。`],
+          high: [`全A中位市盈率 ${pe.toFixed(1)} 倍，高于35倍阈值，估值偏高。`, `全A估值偏高：中位PE ${pe.toFixed(1)} 倍${pbTxt}。`, `市场估值偏高，全A中位市盈率 ${pe.toFixed(1)} 倍（35–45倍区间）${pbTxt}${bnvTxt}。`],
+          vhigh: [`全A中位市盈率 ${pe.toFixed(1)} 倍，高于45倍阈值，估值处于高位区间。`, `全A估值处于高位：中位PE ${pe.toFixed(1)} 倍${pbTxt}。`, `市场整体估值处于高位，全A中位市盈率 ${pe.toFixed(1)} 倍（阈值45倍以上）${pbTxt}${bnvTxt}。`]
+        };
+        return pick(dateKey, 'mktval-' + kind, T[kind]);
+      }
+    },
+    // 成分集中度（口径：跟踪ETF季报前十大持仓占净值比，非指数官方权重）
+    concentration: {
+      id: 'CONCENTRATION',
+      run: (h, dateKey) => {
+        if (!h || !h.holdings || !h.holdings.length) return null;
+        const cr10 = h.cr10, top = h.holdings[0];
+        // CR10 分档阈值：≥50 高集中 / 25–50 中等集中 / <25 分散
+        let kind = cr10 >= 50 ? 'high' : (cr10 >= 25 ? 'mid' : 'low');
+        const leaders = h.holdings.slice(0, 3).map(x => x.name).join('、');
+        const T = {
+          high: [`跟踪ETF前十大持仓合计占净值 ${cr10.toFixed(1)}%，权重高度集中（≥50%），龙头个股走势对指数影响显著。`, `成分集中度高：前十大合计 ${cr10.toFixed(1)}%（ETF季报口径），第一大权重股 ${top.name} 占 ${top.pct}%。`, `该指数权重集中度较高，前十大持仓合计约 ${cr10.toFixed(1)}%，龙头为${leaders}。`],
+          mid: [`跟踪ETF前十大持仓合计占净值 ${cr10.toFixed(1)}%，集中度中等（25%–50%）。`, `成分集中度中等：前十大合计 ${cr10.toFixed(1)}%（ETF季报口径），第一大权重股 ${top.name} 占 ${top.pct}%。`, `权重分布相对均衡，前十大持仓合计约 ${cr10.toFixed(1)}%，主要包括${leaders}。`],
+          low: [`跟踪ETF前十大持仓合计占净值 ${cr10.toFixed(1)}%，权重较分散（<25%）。`, `成分权重分散：前十大合计仅 ${cr10.toFixed(1)}%（ETF季报口径），第一大权重股 ${top.name} 占 ${top.pct}%。`, `权重高度分散，前十大持仓合计约 ${cr10.toFixed(1)}%，单一龙头影响有限。`]
+        };
+        return pick(dateKey, 'concentration-' + kind, T[kind]);
+      }
+    },
     // 市场广度（接入成分股/涨跌家数后生效）
     breadth: {
       id: 'BREADTH',
