@@ -844,6 +844,8 @@
       <tr><td>全A估值温度（中位PE/PB/破净率/中位换手）</td><td>新浪财经全市场快照自带字段计算（平替方案）</td><td class="up">已接入</td><td>全A口径非指数官方PE；走势图需估值历史积累满5个交易日</td></tr>
       <tr><td>成分集中度/龙头权重（A股四指数）</td><td>天天基金F10 跟踪ETF季报前十大持仓（平替方案）</td><td class="up">已接入</td><td>ETF持仓口径非官方权重，季度更新；覆盖创业板指/科创50/沪深300/上证综指</td></tr>
       <tr><td>恒生科技/纳指/标普权重集中度</td><td>—</td><td class="down">未接入</td><td>QDII基金不披露持仓明细；Invesco/SSGA 官方文件被反爬拦截（406/404）</td></tr>
+      <tr><td>创业板/科创50/恒生科技/纳指/标普 PE-TTM 百分位与 ROE</td><td>蛋卷（雪球）指数估值接口（平替方案）</td><td class="up">已接入</td><td>含 PE/PB 历史百分位与 ROE，口径非指数公司官方（已标注）；上证/沪深300/科创50另有中证官方PE</td></tr>
+      <tr><td>制造业PMI（宏观景气）</td><td>国家统计局（东方财富数据中心）（平替方案）</td><td class="up">已接入</td><td>替代付费成分股盈利增速，作盈利前瞻景气指标</td></tr>
       <tr><td>北向资金</td><td>—</td><td class="down">不再披露</td><td>交易所已停止披露北向净买入，东财仅残留部分字段，不采用</td></tr>
       <tr><td>成分股财务/盈利增速/ROE</td><td>—</td><td class="down">未接入（P1）</td><td>需逐股财报聚合或授权数据源，工期较长</td></tr>
       <tr><td>行业权重/行业贡献/集中度</td><td>—</td><td class="down">未接入</td><td>中证权重文件接口403，需授权数据源</td></tr>
@@ -855,7 +857,7 @@
     const b3 = el('button', 'btn', '清除本地缓存'); b3.onclick = () => { if (confirm('清除本地快照缓存（文章草稿保留）？')) { localStorage.removeItem('giw.snapshots.v1'); App.toast('已清除'); boot(true); } };
     acts.append(b1, b2, b3);
     wrap.appendChild(acts);
-    wrap.appendChild(el('div', 'muted mt', '每日自动更新由 GitHub Actions 定时执行（A股 16:30 / 港股 18:00 / 美股次日 07:30 北京时间，按交易日历自适应）；非交易日不生成新行情；采集失败自动重试并保留上一有效快照。如需按需单项刷新，可到仓库 Actions 页选「Update Data」→ Run workflow，在 only 下拉框中选择 breadth/industry/etf/margin/southbound/pe/holdings 单项执行（不会触发限流）。'));
+    wrap.appendChild(el('div', 'muted mt', '每日自动更新由 GitHub Actions 定时执行（A股 16:30 / 港股 18:00 / 美股次日 07:30 北京时间，按交易日历自适应）；非交易日不生成新行情；采集失败自动重试并保留上一有效快照。如需按需单项刷新，可到仓库 Actions 页选「Update Data」→ Run workflow，在 only 下拉框中选择 breadth/industry/etf/margin/southbound/pe/holdings/eva/macro 单项执行（不会触发限流）。'));
     main.appendChild(wrap);
   }
 

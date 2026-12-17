@@ -55,7 +55,9 @@
       ['data/southbound.json', 'southbound'], ['data/hist/shares-history.json', 'sharesHist'],
       ['data/hist/breadth-history.json', 'breadthHist'],
       ['data/holdings.json', 'holdings'],
-      ['data/hist/valuation-history.json', 'valuationHist']
+      ['data/hist/valuation-history.json', 'valuationHist'],
+      ['data/index-eva.json', 'indexEva'],
+      ['data/macro.json', 'macro']
     ];
     const extTasks = extras.map(async ([u, k]) => {
       try { out[k] = await fetchJSON(u, 20000); } catch (e) { out[k] = null; }

@@ -229,6 +229,41 @@ function mergeHist(file, date, record) {
 }
 
 /* ---------- 融资融券余额（东财 RPTA_RZRQ_LSHJ，单位万元） ---------- */
+/* ---------- 蛋卷(雪球)指数估值：PE/PB及其历史百分位+ROE（覆盖创业板/科创50/恒生科技/纳指/标普等） ----------
+ * 平替说明：国证官方 PE 接口未破解、英股盈利付费，蛋卷估值口径可作同作用替代。 */
+async function danjuanEva(date) {
+  const txt = await retry(() => fetchText('https://danjuanfunds.com/djapi/index_eva/dj', { timeout: 20000 }));
+  const d = JSON.parse(txt);
+  const items = d && d.data && d.data.items || [];
+  const map = { SZ399006: 'cyb', SH000688: 'kc50', SH000300: 'hs300', HKHSTECH: 'hstech', NDX: 'ndx', SP500: 'spx' };
+  const out = { date, fetchedAt: new Date().toISOString(), byKey: {} };
+  for (const it of items) {
+    const k = map[it.index_code];
+    if (!k) continue;
+    out.byKey[k] = {
+      code: it.index_code, name: it.name,
+      pe: it.pe || null, pePct: it.pe_percentile || null,
+      pb: it.pb || null, pbPct: it.pb_percentile || null,
+      roe: it.roe || null, yield: it.yeild || null,
+      evaType: it.eva_type || null,
+      beginAt: it.begin_at ? new Date(it.begin_at).toISOString().slice(0, 10) : null,
+      ts: it.ts ? new Date(it.ts).toISOString().slice(0, 10) : null
+    };
+  }
+  if (!Object.keys(out.byKey).length) throw new Error('danjuan eva empty');
+  return out;
+}
+
+/* ---------- 制造业PMI（东财宏观，国家统计局口径）---------- */
+async function macroPMI(date) {
+  const txt = await retry(() => fetchText('https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ECONOMY_PMI&columns=ALL&pageSize=24&sortColumns=REPORT_DATE&sortTypes=-1', { timeout: 20000 }));
+  const d = JSON.parse(txt);
+  const rows = d && d.result && d.result.data || [];
+  if (!rows.length) throw new Error('pmi empty');
+  const series = rows.map(r => ({ d: (r.REPORT_DATE || '').slice(0, 10), make: r.MAKE_INDEX, makeSame: r.MAKE_SAME, nmake: r.NMAKE_INDEX })).filter(r => r.make);
+  return { date, latest: series[0] || null, series };
+}
+
 async function marginBalance() {
   const raw = await retry(() => fetchJSON('https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_RZRQ_LSHJ&columns=ALL&pageSize=300&sortColumns=DIM_DATE&sortTypes=-1'));
   const rows = raw.result && raw.result.data || [];
@@ -392,6 +427,11 @@ async function main() {
             fs.writeFileSync(path.join(ROOT, 'docs/data/margin.json'), JSON.stringify(await marginBalance()));
           } else if (ONLY === 'southbound') {
             fs.writeFileSync(path.join(ROOT, 'docs/data/southbound.json'), JSON.stringify(await southbound()));
+          } else if (ONLY === 'eva') {
+            const eva = await danjuanEva(date);
+            fs.writeFileSync(path.join(ROOT, 'docs/data/index-eva.json'), JSON.stringify(eva));
+          } else if (ONLY === 'macro') {
+            fs.writeFileSync(path.join(ROOT, 'docs/data/macro.json'), JSON.stringify(await macroPMI(date)));
           } else if (ONLY === 'holdings') {
             const out = await collectHoldings(date, failures);
             if (Object.keys(out).length) fs.writeFileSync(path.join(ROOT, 'docs/data/holdings.json'), JSON.stringify(out));
@@ -559,6 +599,20 @@ async function main() {
         extra.southbound = s;
         fs.writeFileSync(path.join(ROOT, 'docs/data/southbound.json'), JSON.stringify(s));
       } catch (e) { failures.push('南向: ' + e.message); }
+    },
+    async () => {
+      try {
+        const eva = await danjuanEva(date);
+        extra.eva = eva;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/index-eva.json'), JSON.stringify(eva));
+      } catch (e) { failures.push('蛋卷估值: ' + e.message); }
+    },
+    async () => {
+      try {
+        const pmi = await macroPMI(date);
+        extra.macro = pmi;
+        fs.writeFileSync(path.join(ROOT, 'docs/data/macro.json'), JSON.stringify(pmi));
+      } catch (e) { failures.push('PMI: ' + e.message); }
     }
   ], 5);
 

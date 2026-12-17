@@ -49,6 +49,8 @@
     ctx.southbound = S.southbound || null;
     ctx.breadthHist = S.breadthHist || null;
     ctx.valuationHist = S.valuationHist || null;
+    ctx.eva = S.indexEva && S.indexEva.byKey ? S.indexEva.byKey[key] : null;
+    ctx.macro = S.macro || null;
     const isCN = ['cyb', 'kc50', 'hs300', 'szzs'].includes(key);
     ctx.breadth = isCN && S.marketCN && S.marketCN.breadth ? Object.assign({ date: S.marketCN.date }, S.marketCN.breadth) : null;
     ctx.valuation = isCN && S.marketCN && S.marketCN.breadth && S.marketCN.breadth.valuation ? S.marketCN.breadth.valuation : null;
@@ -133,6 +135,21 @@
       switch (id) {
         case 'pePct':
           if (ctx.pePct && ctx.pePct.y5 !== null) { value = Calc.pctPoint(ctx.pePct.y5) + '%（' + Calc.bandOf(ctx.pePct.y5) + '）'; cls = chgClass(50 - ctx.pePct.y5); }
+          else if (ctx.eva && ctx.eva.pePct !== null && ctx.eva.pePct !== undefined) { value = Calc.pctPoint(ctx.eva.pePct * 100) + '%（' + Calc.bandOf(ctx.eva.pePct * 100) + '）'; cls = chgClass(50 - ctx.eva.pePct * 100); }
+          else { missing = true; value = '未接入'; }
+          break;
+        case 'growth':
+          if (ctx.eva && ctx.eva.roe) { value = 'ROE ' + Calc.pctPoint(ctx.eva.roe * 100) + '%'; cls = ctx.eva.roe >= 0.1 ? 'up' : ''; }
+          else { missing = true; value = '未接入'; }
+          break;
+        case 'pmi': {
+          const m = ctx.macro && ctx.macro.latest;
+          if (m && m.make) { value = Calc.num(m.make, 1); cls = m.make >= 50 ? 'up' : 'down'; }
+          else { missing = true; value = '未接入'; }
+          break;
+        }
+        case 'equityBond':
+          if (ctx.eva && ctx.eva.pe) { value = Calc.num(100 / ctx.eva.pe, 2) + '%'; }
           else { missing = true; value = '未接入'; }
           break;
         case 'heat': case 'amount':
@@ -266,6 +283,29 @@
   }
 
   function buildValuation(ctx, dateKey) {
+    if ((!ctx.pe || !ctx.pe.series || ctx.pe.series.length < 60) && ctx.eva && ctx.eva.pe) {
+      // 官方PE未接入时用蛋卷估值口径平替：当前PE/PB + 历史百分位（自 begin_at 起）
+      const eva = ctx.eva;
+      const pct = eva.pePct;
+      const items = [
+        ['PE-TTM 当前值', Calc.num(eva.pe, 1), ''],
+        ['PE 历史百分位', pct !== null && pct !== undefined ? Calc.pctPoint(pct * 100) + '%' : '—', ''],
+        ['PB', eva.pb ? Calc.num(eva.pb, 2) : '—', ''],
+        ['PB 历史百分位', eva.pbPct !== null && eva.pbPct !== undefined ? Calc.pctPoint(eva.pbPct * 100) + '%' : '—', ''],
+        ['ROE', eva.roe ? Calc.pctPoint(eva.roe * 100) + '%' : '—', ''],
+        ['股息率', eva.yield ? Calc.pctPoint(eva.yield * 100) + '%' : '—', '']
+      ];
+      const bandText = pct !== null && pct !== undefined ? Rules.RULES.valuation.run(pct * 100, dateKey) : '';
+      const since = eva.beginAt ? `（百分位区间自 ${eva.beginAt} 起）` : '';
+      return {
+        title: '当前估值',
+        html: `<p class="sec-lead">估值指标：PE-TTM/PB（蛋卷·雪球估值口径${since}），非指数公司官方口径，可能与官方数据存在少量差异；官方口径接入后将替换。</p>`
+          + metricCards(items)
+          + (pct !== null && pct !== undefined ? bandHTML(pct * 100, `PE-TTM ${Calc.num(eva.pe, 1)} 倍 · 历史百分位 ${Calc.pctPoint(pct * 100)}%`) : '')
+          + `<p>${bandText || ''}</p>`,
+        charts: [], texts: [bandText].filter(Boolean)
+      };
+    }
     if (!ctx.pe || !ctx.pe.series || ctx.pe.series.length < 60) {
       return { title: '当前估值', unavailable: ctx.pe ? (ctx.pe.note || '估值数据暂未接入免费公开接口，模块自动隐藏。') : '估值数据暂未接入免费公开接口，模块自动隐藏。' };
     }
@@ -539,6 +579,8 @@
     if (ctx && ctx.industry) sources.push('行业涨跌：中证一级行业指数日线。');
     if (ctx && ctx.valuation) sources.push('全A估值温度：新浪财经全市场快照自带 PE-TTM/PB/流通市值字段计算中位数与破净率（全A口径，非指数官方估值）。');
     if (ctx && ctx.holdings) sources.push('成分集中度：天天基金F10跟踪ETF季报前十大持仓占净值（ETF持仓口径，非指数官方权重，季度更新）。');
+    if (ctx && ctx.eva) sources.push('指数估值与ROE：蛋卷（雪球）指数估值公开接口（PE-TTM/PB/ROE/股息率及其历史百分位，非指数公司官方口径）。');
+    if (ctx && ctx.macro) sources.push('制造业PMI：国家统计局（经东方财富数据中心），宏观景气指标。');
     const calibers = [
       `本文跟踪指数：${t.name}（${t.code}）。`,
       '指数收益率为本币价格指数收益率；未特别标注即为价格指数口径，不含股息再投资。',
@@ -602,6 +644,7 @@
     const out = Object.assign({}, article, { updatedAt: new Date().toISOString() });
     if (opts.restoreDefault) {
       out.modules = fresh.modules; out.footer = fresh.footer; out.title = fresh.title;
+      out.unavailable = fresh.unavailable;
       out.locked = {}; out.status = 'auto';
       return out;
     }

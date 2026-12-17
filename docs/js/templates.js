@@ -36,7 +36,7 @@
           note: '成交额为成交量×收盘价估算口径。' },
         { id: 'watch', title: '后续值得关注的指标变化', type: 'watch' }
       ],
-      core: ['pePct', 'growth', 'etfFlow', 'heat']
+      core: ['pePct', 'growth', 'pmi', 'etfFlow', 'heat']
     },
     kc50: {
       key: 'kc50', label: '科创板观察', name: '科创50', code: '000688.SH',
@@ -55,7 +55,7 @@
           note: 'ETF份额历史逐日积累中；成交额为估算口径。' },
         { id: 'watch', title: '后续值得关注的指标变化', type: 'watch' }
       ],
-      core: ['pePct', 'growth', 'heat']
+      core: ['pePct', 'growth', 'pmi', 'heat']
     },
     hs300: {
       key: 'hs300', label: '沪深300观察', name: '沪深300', code: '000300.SH',
@@ -73,7 +73,7 @@
         { id: 'sentiment', title: '交易情绪', type: 'sentiment', charts: ['sentBand', 'amountTrend', 'rsiHist'] },
         { id: 'watch', title: '后续值得关注的指标变化', type: 'watch' }
       ],
-      core: ['pePct', 'equityBond', 'growth', 'heat']
+      core: ['pePct', 'equityBond', 'growth', 'pmi', 'heat']
     },
     szzs: {
       key: 'szzs', label: '上证指数观察', name: '上证指数', code: '000001.SH',
@@ -112,7 +112,7 @@
         { id: 'sentiment', title: '市场交易情绪', type: 'sentiment', charts: ['sentBand', 'amountTrend', 'rsiHist'] },
         { id: 'watch', title: '后续值得关注的指标变化', type: 'watch' }
       ],
-      core: ['pePct', 'growth', 'southbound', 'usReal']
+      core: ['pePct', 'growth', 'pmi', 'southbound', 'usReal']
     },
     ndx: {
       key: 'ndx', label: '纳斯达克100观察', name: '纳斯达克100', code: 'NDX',
@@ -156,11 +156,12 @@
 
   // 看板指标定义：resolve 由 article.js 的指标解析器完成
   const CORE_DEFS = {
-    pePct:    { label: 'PE-TTM 百分位', unit: '%', hint: '近5年历史百分位' },
-    growth:   { label: '盈利增速',      unit: '',  hint: '成分股整体盈利（暂未接入）' },
+    pePct:    { label: 'PE-TTM 百分位', unit: '%', hint: '历史百分位（中证官方或蛋卷估值口径）' },
+    growth:   { label: '盈利能力 ROE',  unit: '',  hint: '指数成分ROE（蛋卷估值口径，替代付费盈利增速）' },
+    pmi:      { label: '制造业PMI',     unit: '',  hint: '宏观景气（国家统计局，盈利前瞻）' },
     etfFlow:  { label: 'ETF净申赎',     unit: '',  hint: '份额变化估算（5日）' },
     heat:     { label: '交易热度',      unit: '',  hint: '成交额百分位（估算口径）' },
-    equityBond: { label: '股债利差',    unit: 'pct', hint: '盈利收益率−国债收益率（暂未接入）' },
+    equityBond: { label: '盈利收益率',  unit: 'pct', hint: '1/PE-TTM（蛋卷估值口径）' },
     amount:   { label: '成交活跃度',    unit: '',  hint: '成交额历史百分位（估算口径）' },
     breadth:  { label: '上涨家数占比',  unit: '',  hint: '全A市场广度' },
     maTrend:  { label: '市场趋势',      unit: '',  hint: 'MA20/MA60 结构' },
